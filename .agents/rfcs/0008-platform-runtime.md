@@ -1,6 +1,6 @@
 # RFC-0008：Apple Silicon macOS 支持需求
 
-状态：已采纳（Accepted）。现行技术规范见 [specs/macos-runtime.md](../specs/macos-runtime.md)，真机证据见 [evidence/macos-live.md](../evidence/macos-live.md)，剩余范围见 [TODO.md](../TODO.md)。
+状态：已采纳（Accepted；DMG 锁定、重签名机制、沙箱、C 适配与 Keychain 策略已由 [0010-pragmatic-simplification.md](0010-pragmatic-simplification.md) 修订）。现行规范见 [specs/macos-runtime.md](../specs/macos-runtime.md)，真机证据见 [evidence/macos-live.md](../evidence/macos-live.md)，剩余任务见 [TODO.md](../TODO.md)。
 
 ## 目标
 

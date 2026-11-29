@@ -1,6 +1,6 @@
 # RFC-0003：自动管理 NapCat 安装与实例
 
-状态：已采纳（Accepted）。现行规范见 [specs/runtime.md](../specs/runtime.md) 与 [specs/macos-runtime.md](../specs/macos-runtime.md)，剩余验收见 [TODO.md](../TODO.md)。
+状态：已采纳（Accepted；生命周期存储、版本策略与兼容门禁已由 [0010-pragmatic-simplification.md](0010-pragmatic-simplification.md) 修订）。现行规范见 [specs/runtime.md](../specs/runtime.md) 与 [specs/macos-runtime.md](../specs/macos-runtime.md)，剩余任务见 [TODO.md](../TODO.md)。
 
 ## 目标与资源边界
 

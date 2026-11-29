@@ -1,6 +1,6 @@
 # Apple Silicon macOS 实测与机制证据
 
-汇总 Apple Silicon macOS（`aarch64-apple-darwin`）的上游机制核对、关键排障发现与正式 CLI 真机验收结果。适用条件之外的平台/故障矩阵仍由 [TODO.md](../TODO.md) 跟踪。
+汇总 Apple Silicon macOS（`aarch64-apple-darwin`）的上游机制核对、关键排障发现与 `v0.1.x–v0.2.3`（RFC-0010 减负重构前）的正式 CLI 真机验收结果。适用条件之外的验证与重构后重验由 [TODO.md](../TODO.md) 跟踪。
 
 ## 实测基线与固定资产
 
@@ -41,6 +41,6 @@
 
 ## 何时需要重验
 
-- 升级固定官方 QQ DMG 或新增 macOS 审核的 NapCat Framework 版本。
-- 修改 `src/native/macos/`、`src/napcat/install/macos/`、`src/napcat/runtime/macos/`（尤其 4 文件适配器、沙箱规则、签名角色、Keychain 授权或挂载/释放逻辑）。
-- 在其它 macOS 主版本上验证最低支持版本，或补齐 [TODO.md](../TODO.md) 中剩余的真实 `remove`、双账号并行、断网重连及 v0.2.x 新命令真机验收。
+- RFC-0010 Phase 2–4 落地后（副本准备、重签名、移除 `sandbox-exec`、凭据存储、单栈传输与轻量进程管理变更），需重新完成双平台真机验收。
+- 升级支持的新 QQ / NapCat Framework 版本，或修改 `src/napcat/runtime/macos/adapter/`（4 文件薄适配组）。
+- 在其它 macOS 主版本上确认兼容范围，并补齐 [TODO.md](../TODO.md) 中剩余的真实 `remove`、双账号并行、断网重连及 v0.2.x 新命令真机验收。

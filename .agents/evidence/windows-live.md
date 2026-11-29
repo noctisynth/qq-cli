@@ -1,6 +1,6 @@
 # Windows 实测验证记录
 
-汇总 Windows x64 真实 QQ 会话的功能实测范围、关键异常观察及重验条件。完整历史实验细节保留在 Git 历史中。
+汇总 Windows x64 真实 QQ 会话在 `v0.1.x–v0.2.3`（RFC-0010 减负重构前）的功能实测范围、关键异常观察及重验条件。完整历史实验细节保留在 Git 历史中。
 
 ## 实测基线与条件
 
@@ -30,6 +30,6 @@
 
 ## 何时需要重验
 
-- 升级或新增审核的 Windows NapCat Framework / QQ 版本。
-- 修改 `src/native/windows/`、`src/napcat/runtime/` 的 Job/启动/停止/连接归属逻辑，或修改 `src/messaging/`、`src/app/tasks` 协议适配。
-- 推进 [TODO.md](../TODO.md) 中尚未真机验收的 v0.2.x 新能力（直接 `api call`/`stream`、扩展领域任务、普通好友申请适配器、语音与持续监听）、故障矩阵及 Agent 宿主闭环验收。
+- RFC-0010 Phase 1–4 落地后（放开版本与兼容门禁、简化状态层、单栈 `reqwest` 与轻量进程管理），需重新完成真机生命周期与消息回归。
+- 升级或新增 Windows NapCat Framework / QQ 版本，或修改 `src/messaging/`、`src/app/` 协议适配。
+- 推进 [TODO.md](../TODO.md) 中尚未真机验收的 v0.2.x 新能力（直接 `api call`/`stream`、扩展领域任务、普通好友申请适配器、语音与持续监听）及 Agent 宿主闭环验收。

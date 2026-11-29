@@ -1,6 +1,6 @@
 # RFC-0006：CLI 数据契约单一来源
 
-状态：已采纳并完成迁移（Accepted）。现行契约与守卫见 [specs/cli.md](../specs/cli.md#输出信封退出码与单源契约) 与 [scripts/check-contracts.ps1](../../scripts/check-contracts.ps1)。
+状态：已采纳（Accepted；正则守卫与 Schema 组合展开策略已由 [0010-pragmatic-simplification.md](0010-pragmatic-simplification.md) 修订）。现行契约见 [specs/cli.md](../specs/cli.md#输出信封退出码与单源契约)。
 
 ## 问题与决策
 

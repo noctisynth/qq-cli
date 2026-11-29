@@ -1,6 +1,6 @@
 # RFC-0005：Rust 模块职责与可维护性
 
-状态：已采纳并完成首轮重构（Accepted）。现行模块边界、依赖与 `unsafe` 规则见 [architecture.md](../architecture.md)。
+状态：已采纳（Accepted；正则门禁脚本与原生 `unsafe` 范围已由 [0010-pragmatic-simplification.md](0010-pragmatic-simplification.md) 修订）。现行模块边界见 [architecture.md](../architecture.md)。
 
 ## 问题与决策
 
