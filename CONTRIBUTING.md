@@ -2,9 +2,9 @@
 
 ## 上下文
 
-从 [AGENTS.md](AGENTS.md) 读取协作规则，再按 [.agents/DESIGN.md](.agents/DESIGN.md) 定位相关需求和技术方案，当前任务见 [.agents/TODO.md](.agents/TODO.md)。工程上下文不随源码包或 CLI 压缩包发布。
+从 [AGENTS.md](AGENTS.md) 读取协作规则并按主题定位相关规范与证据，当前未完成事项见 [.agents/TODO.md](.agents/TODO.md)。工程上下文不随源码包或 CLI 压缩包发布。
 
-修改Rust代码先读内部[架构与维护入口](.agents/architecture.md)。源码按app/cli/core/storage/requests/messaging/napcat/native/transport组织；跨层编排、原生边界和测试归属遵循该文档。RFC-0005/TASK-003记录已完成的质量整改。
+修改 Rust 代码先读内部[架构文档](.agents/architecture.md)。源码按 `app`/`cli`/`core`/`storage`/`requests`/`messaging`/`napcat`/`native`/`transport` 组织；跨层编排、原生 `unsafe` 边界与测试归属遵循该文档。
 
 ## 当前工具
 

@@ -1,28 +1,23 @@
-# 自动管理 NapCat 安装与实例
+# RFC-0003：自动管理 NapCat 安装与实例
 
-文档编号：RFC-0003。状态：Accepted；各平台实施范围分别验收。更新：2026-10-27。
-技术方案：SPEC-006、SPEC-003、SPEC-008。命令：PLAN-001。差距：TASK-002、TASK-006。
+状态：已采纳（Accepted）。现行规范见 [specs/runtime.md](../specs/runtime.md) 与 [specs/macos-runtime.md](../specs/macos-runtime.md)，剩余验收见 [TODO.md](../TODO.md)。
 
 ## 目标与资源边界
 
-Agent 在任务授权范围内完成环境运维，不要求用户手工创建 profile、理解托管模式或预填账号。
-安装是固定版本的磁盘产物；实例是使用安装的运行资源；QQ 账号来自运行时观察。三者身份独立。
-同一安装可以供多实例使用，重启保留实例选择句柄，运行代次和实际账号必须重新核对。
+Agent 应在授权范围内完成环境运维，不要求用户手工维护 profile、理解托管模式或预填账号。三类身份保持独立：
 
-## 用户行为与取舍
+- **安装**：经来源/版本/摘要核对的固定磁盘产物（`installationId`）。
+- **实例**：使用某份安装的运行资源（`instanceId` 为稳定选择句柄，跨重启保留；具体运行代次由内部 `runId` 区分）。
+- **QQ 账号**：仅来自运行时受检 API 观察。
 
-- install/installations/uninstall 管安装；start/instances/stop/restart/remove 管实例；update/rollback 明确维护版本。
-- install 显式获取或导入 NapCat。start/update 不隐式联网新增 NapCat 安装；缺目标给出指引，update 不先停旧运行。macOS 的专用 QQ 来源镜像可在首次准备时单独获取，见 SPEC-008。
-- 单候选自动选择，多候选才要求 --instance；不按焦点、最近活动或唯一 ready 偷选实例。
-- start 默认复用，--new 明确新建并使用稳定 request-id；未知创建结果先查记录，不重复打开。
-- 登录由用户在官方 QQ 完成；等待登录没有预设账号，切号不得沿用旧消息引用/游标。
-- stop 明确结束所选实例和共用窗口，不卸载；remove 注销已停止实例，不清理聊天/未知写记录。
-- 卸载受实例引用保护，包含停止实例；不以 force 绕过，不修改原始导入文件或无关安装。
-- CLI 退出不关闭 QQ，不接管已有无关会话，不因冲突按全局进程名终止 QQ。
+同一安装可被多实例共享；重启后运行代次与实际账号须重新核对。
 
-## 验收要求
+## 关键取舍
 
-安装/实例/账号职责清晰；固定来源及完整性、兼容证据、凭据、进程和连接所有权可复核。
-创建、维护和恢复有界且幂等；未知结果不重放，不补造丢失的签名权威，不借恢复切换账号。
-多版本不能原地覆盖共享安装；版本变化使旧兼容证据失效。停止和卸载不能误伤其它实例。
-已知平台的正常功能与故障/并发/长期稳定性分别验收，不用正常路径通过覆盖全部异常。
+- `install`/`installations`/`uninstall` 管安装；`start`/`instances`/`stop`/`restart`/`remove` 管实例；`update`/`rollback` 显式维护版本。
+- `install` 显式下载或导入 NapCat；`start`/`update` 不隐式联网新增 NapCat 安装（macOS 首次准备可自动获取固定官方 QQ DMG，见 [specs/macos-runtime.md](../specs/macos-runtime.md)）。
+- 单候选自动选择，多候选必须要求 `--instance`；禁止按焦点、最近活跃或“唯一就绪”偷选。
+- `start` 默认复用，`--new` 须带稳定 `--request-id` 防重；未知创建结果先查询记录，不重开。
+- 登录由用户在官方 QQ 完成，切号不得沿用旧消息引用、游标或请求键。
+- `stop` 精确结束所选实例及共用窗口；`remove` 凭停止证明注销并保留聊天/防重记录；`uninstall` 受实例引用保护且不提供 `--force`。
+- CLI 退出不关闭 QQ，不接管无关会话，不按全局进程名终止 QQ；多版本不原地覆盖共享安装。

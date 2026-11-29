@@ -1,22 +1,10 @@
-# 自动检查、持续交付与分发边界
+# RFC-0007：自动检查、持续交付与分发边界
 
-文档编号：RFC-0007。状态：Accepted。更新：2026-10-24。
-技术方案：SPEC-002、SPEC-005。验收：TASK-005、CHECK-064 至 CHECK-066。
+状态：已采纳（Accepted）。现行规范见 [specs/release.md](../specs/release.md)，发布与 CI 记录见 [evidence/release-ci.md](../evidence/release-ci.md)。
 
-## 目标与取舍
+## 决策与取舍
 
-由 Semifold 统一版本、发布 PR、tag、GitHub Release 与 crates.io 发布，避免两套发布真值。
-PR 与 main 复用同一质量检查，先通过检查再发布；真实远端运行与本地配置落地分别验收。
-首次稳定发布为 0.1.0，不以发布 alpha 替代；历史过渡与故障过程保留在 CHECK-066。
-
-## 交付边界
-
-原创代码 MIT OR Apache-2.0；分发 CLI、README、Skill、双许可证和校验值。
-内部架构、设计和研究上下文统一 .agents，不进入 CLI 源码包或二进制产物。
-不分发 QQ/NapCat、凭据、私人会话或研究材料。公开用户文档说明使用，不承载实验流水。
-安装入口不要求用户先安装 Git、gh 或 Rust；Agent 可据仓库链接完成安装配置。
-
-## 验收
-
-质量门禁、发布权限、产物完整性、版本一致性、真实 Release/crates.io 发布及在线安装各有证据。
-发布授权不扩展为真实 QQ 操作，未来平台资产必须独立通过相应验收。
+- **单一发布编排**：由 Semifold 统一管理版本（以 `Cargo.toml` 为唯一来源）、发布 PR、tag、changelog、GitHub Release 与 `crates.io` 发布，避免双套版本真值；首次稳定版直接以 `0.1.0` 发布。
+- **门禁先行**：PR 与 `main` 复用同一套原生质量检查，全部平台质量 job 通过后再进入发布阶段。
+- **分发边界**：原创代码采用 `MIT OR Apache-2.0`，仅分发 CLI、README、双许可证、Skill 与校验清单；内部上下文统一收敛至 `.agents/` 并从源码包和二进制包排除，不分发 QQ/NapCat、凭据或私人实验材料。
+- **免开发工具安装**：Windows 与 macOS 一键安装脚本不要求终端用户预装 Git、Rust、Node.js 或 Python，便于 Agent 直接按仓库说明完成配置。

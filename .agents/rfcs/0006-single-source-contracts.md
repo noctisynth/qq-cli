@@ -1,22 +1,13 @@
-# CLI 数据契约单一来源
+# RFC-0006：CLI 数据契约单一来源
 
-文档编号：RFC-0006。状态：Accepted。更新：2026-10-24。
-技术方案：SPEC-007。验收：TASK-004、CHECK-050 至 CHECK-058。
+状态：已采纳并完成迁移（Accepted）。现行契约与守卫见 [specs/cli.md](../specs/cli.md#输出信封退出码与单源契约) 与 [scripts/check-contracts.ps1](../../scripts/check-contracts.ps1)。
 
-## 问题与目标
+## 问题与决策
 
-实际响应与手写 Schema 分开维护会漂移，Agent 无法可靠依赖字段、默认值和错误结构。
-要求输出 Schema 来自实际序列化类型，输入尽量复用实际命令定义及语义规则。
+手写 JSON Schema 与实际序列化响应分离维护容易漂移，导致 Agent 无法可靠依赖字段、默认值与错误结构。决定采用 `schemars` 从实际 `Serialize` 输出 DTO 派生响应 Schema，输入 Schema 直接复用 Clap 命令定义与共享语义规则表。
 
-## 要求与取舍
+## 取舍
 
-采用用户指定的 schemars；不维护仅供 Schema 的 DTO 副本、不自研宏框架。
-公共字段类型化，未知上游数据只能在明确协议边界保留，不能任意透传私人对象。
-RFC-0009/SPEC-009为显式api调用的params与原生结果定义动态JSON例外；包装、scope、意图和错误仍类型化，领域DTO不放宽，实施见TASK-007。
-迁移保持命令、字段、作用域、退出码、事件顺序及旧有效引用；兼容差异必须说明。
-Schema 不能替代权限、身份、文件、时间顺序或其它运行时检查。
-
-## 验收
-
-真实 DTO 序列化结果与派生 Schema 一致；正反用例、所有命令/帮助/指引及旧引用兼容通过。
-过渡桥和手写输出 Schema 删除才算完成；不将依赖引入视为整改完成。
+- 不维护仅供 Schema 使用的 DTO 副本，不自研宏框架，移除所有手写输出 Schema 与全局 `Value` 透传桥。
+- 公共领域字段严格类型化；仅 `SchemaDocument`（`discovery.rs`）与 [0009-api-coverage-and-direct-call.md](0009-api-coverage-and-direct-call.md) 的直接 API 动态 `params`/`result`（`api/json.rs`）作为具名协议边界允许 `Value`。
+- 静态 Schema 负责结构与语法约束；权限、在线身份、签名、整数范围与时间先后仍由运行时校验。
