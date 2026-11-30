@@ -64,7 +64,6 @@ fn write_flow(reply: bool) {
             impl Drop for Cleanup {
                 fn drop(&mut self) {
                     let _ = self.0.delete("synthetic-send");
-                    let _ = self.0.delete("reference-signing-key");
                 }
             }
             let temp = tempfile::tempdir().unwrap();
@@ -323,7 +322,6 @@ fn write_flow(reply: bool) {
                 3
             );
             credentials.0.delete("synthetic-send").unwrap();
-            credentials.0.delete("reference-signing-key").unwrap();
         }
     }
 }

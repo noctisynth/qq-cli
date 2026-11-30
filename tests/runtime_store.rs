@@ -599,11 +599,12 @@ fn main() {
             probe: &probe,
             environment: &environment,
         };
-        use base64::Engine;
-        vault.values.borrow_mut().insert(
-            "reference-signing-key".into(),
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([95; 32]),
-        );
+        let unsupported_witnesses = [Witness {
+            key: witnesses[0].key.clone(),
+            verdict: Verdict::Unsupported,
+            reference: "original unsupported compatibility fixture".into(),
+            kind: EvidenceKind::FrameworkStartup,
+        }];
         let mut original_key = None;
         let mut existing_source = None;
         let mut previous_control = None;
@@ -635,13 +636,13 @@ fn main() {
             existing_source = Some(tx.registry.instances[0].clone());
             tx.commit().unwrap();
             let before = std::fs::read(store.root().join("registry.json")).unwrap();
-            let unreviewed = qq_cli::napcat::runtime::start_engine::Context {
-                witnesses: &[],
+            let unsupported = qq_cli::napcat::runtime::start_engine::Context {
+                witnesses: &unsupported_witnesses,
                 ..context
             };
             assert!(
                 qq_cli::napcat::runtime::start_engine::update(
-                    &unreviewed,
+                    &unsupported,
                     existing_source.as_ref().unwrap(),
                     until()
                 )
@@ -752,8 +753,8 @@ fn main() {
         if matches!(scenario, Scenario::Restart) {
             let source = store.read().unwrap().instances.remove(0);
             let before = std::fs::read(store.root().join("registry.json")).unwrap();
-            let unreviewed = qq_cli::napcat::runtime::start_engine::Context {
-                witnesses: &[],
+            let unsupported = qq_cli::napcat::runtime::start_engine::Context {
+                witnesses: &unsupported_witnesses,
                 store: &store,
                 references: &refs,
                 credentials: &vault,
@@ -762,7 +763,7 @@ fn main() {
                 environment: &environment,
             };
             assert!(
-                qq_cli::napcat::runtime::start_engine::restart(&unreviewed, &source, until())
+                qq_cli::napcat::runtime::start_engine::restart(&unsupported, &source, until())
                     .is_err()
             );
             assert_eq!(
@@ -1440,11 +1441,6 @@ fn main() {
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(10));
     }
-    use base64::Engine;
-    vault.values.borrow_mut().insert(
-        "reference-signing-key".into(),
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([95; 32]),
-    );
     let registry = store.read().unwrap();
     let _context = qq_cli::app::backend::Context::discover_pending(
         &store,

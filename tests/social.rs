@@ -136,7 +136,6 @@ fn managed_space_writes_preserve_audience_and_do_not_replay_or_save_content() {
         impl Drop for Cleanup {
             fn drop(&mut self) {
                 let _ = self.0.delete("synthetic-social");
-                let _ = self.0.delete("reference-signing-key");
             }
         }
         let t = tempfile::tempdir().unwrap();

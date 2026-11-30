@@ -84,7 +84,6 @@ mod owned {
     impl Drop for Vault {
         fn drop(&mut self) {
             let _ = self.0.delete("synthetic-streams");
-            let _ = self.0.delete("reference-signing-key");
         }
     }
     fn message(record: bool) -> Value {

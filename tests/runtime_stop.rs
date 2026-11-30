@@ -95,7 +95,8 @@ fn update_missing_or_unknown_target_never_stops_or_queries_the_owned_session() {
     let calls = fixture.counts();
     for (version, expected) in [
         ("v4.18.37", "INSTALLATION_NOT_FOUND"),
-        ("v0.0.1", "VERSION_UNSUPPORTED"),
+        ("v0.0.1", "INSTALLATION_NOT_FOUND"),
+        ("latest", "VERSION_UNSUPPORTED"),
     ] {
         let (_, value) = fixture.run("napcat.update", &["--version", version]);
         assert_eq!(value["error"]["code"], expected);

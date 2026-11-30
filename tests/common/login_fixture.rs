@@ -177,6 +177,8 @@ impl Fixture {
         tx.commit().unwrap();
         drop(capability);
         drop(running);
+        // Wait for the pre-login TCP probe to be observed and flushed to counts.json.
+        wait(&root.join("counts.json"));
         fixture
     }
     pub(crate) fn status(&self) -> (i32, Value) {

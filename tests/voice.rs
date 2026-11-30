@@ -74,7 +74,6 @@ fn transcription_is_source_bound_once_only_and_never_persists_text() {
         impl Drop for Cleanup {
             fn drop(&mut self) {
                 let _ = self.0.delete("synthetic-voice");
-                let _ = self.0.delete("reference-signing-key");
             }
         }
         let temp = tempfile::tempdir().unwrap();
