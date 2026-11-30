@@ -237,7 +237,7 @@ fn mentions_are_checked_before_writes_and_dry_runs_do_not_create_intents() {
 fn accepted_write_has_one_attempt_and_cached_receipt_works_offline() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(temp.path().join("refs"), [61; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let instance = instance();
     let backend = fake("ok");
@@ -291,7 +291,7 @@ fn attachment_writes_bind_content_to_pending_intent_and_do_not_replay_unknown_st
     for mode in ["ok", "attachment_timeout"] {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
-        let refs = References::with_key(temp.path().join("refs"), [91; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let source = temp.path().join("fixture.bin");
         std::fs::write(&source, b"synthetic attachment bytes").unwrap();
         let backend = fake(mode);
@@ -391,13 +391,10 @@ fn attachment_writes_bind_content_to_pending_intent_and_do_not_replay_unknown_st
                         .starts_with(&format!("prepare-{runtime}-"))
                 );
             }
-            let pointer: Value = serde_json::from_slice(
+            let owned: Value = serde_json::from_slice(
                 &std::fs::read(entry.path().join(".qq-cli-attachment.json")).unwrap(),
             )
             .unwrap();
-            let owned: Value = refs
-                .get("a1", pointer["reference"].as_str().unwrap())
-                .unwrap();
             assert_eq!(owned["intentPayloadHash"], record.payload_hash);
         }
         std::fs::write(&source, b"changed bytes").unwrap();
@@ -549,7 +546,7 @@ fn uncertain_responses_and_account_switch_never_replay() {
     ] {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
-        let refs = References::with_key(temp.path().join("refs"), [62; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let config = Config::default();
         let instance = instance();
         let backend = fake(mode);
@@ -587,7 +584,7 @@ fn definitive_preflight_failure_and_auth_refusal_are_recorded_without_retry() {
     for mode in ["offline", "auth"] {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
-        let refs = References::with_key(temp.path().join("refs"), [63; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let config = Config::default();
         let instance = instance();
         let backend = fake(mode);
@@ -639,7 +636,7 @@ fn definitive_preflight_failure_and_auth_refusal_are_recorded_without_retry() {
 fn dry_run_and_policy_denial_do_not_create_state_or_write() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(temp.path().join("refs"), [64; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let mut config = Config::default();
     let instance = instance();
     let backend = fake("ok");
@@ -696,7 +693,7 @@ fn independent_processes_and_a_terminated_writer_share_one_durable_intent() {
     if let Some(root) = std::env::var_os("QQ_CLI_TEST_REQUEST_ROOT") {
         let root = std::path::PathBuf::from(root);
         let store = Store::new(root.join("state"));
-        let refs = References::with_key(root.join("refs"), [65; 32]);
+        let refs = References::new(root.join("refs"));
         let config = Config::default();
         let instance = instance();
         let mode = if std::env::var_os("QQ_CLI_TEST_CRASH").is_some() {
@@ -790,7 +787,7 @@ fn independent_processes_and_a_terminated_writer_share_one_durable_intent() {
 fn reply_revalidates_its_target_only_for_a_new_attempt_and_cached_result_survives_restart() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(temp.path().join("refs"), [66; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let mut instance = instance();
     let backend = fake("reply");
@@ -878,7 +875,7 @@ fn reply_revalidates_its_target_only_for_a_new_attempt_and_cached_result_survive
 fn unkeyed_writes_succeed_without_creating_ledger_records() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [44; 32]);
+    let refs = References::new(store.root().join("references"));
     let backend = fake("ok");
     let config = Config::default();
     let instance = Instance {

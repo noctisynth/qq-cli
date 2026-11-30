@@ -116,7 +116,7 @@ fn macos_default_retirement_rejects_legacy_creation_authority_and_lost_guard() {
         let calls = Cell::new(0);
         let guard = || {
             calls.set(calls.get() + 1);
-            if !legacy && calls.get() == 3 {
+            if !legacy && calls.get() == 2 {
                 return Err(AppError::storage());
             }
             Ok(())

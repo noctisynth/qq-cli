@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 fn observed_input_hash_cannot_promote_a_pending_dispatch_or_missing_service() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [81; 32]);
+    let refs = References::new(store.root().join("references"));
     let deadline = Instant::now() + Duration::from_secs(5);
     let job = crate::native::job::Job::create(deadline).unwrap();
     let instance = Instance {

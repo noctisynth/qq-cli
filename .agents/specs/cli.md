@@ -66,12 +66,12 @@
 
 ## 消息、附件、媒体与事件流
 
-- **引用与游标**：`message-ref`、`media-ref` 与 `cursor` 绑定实例、账号、运行代次与会话，重启或切号返回 `STALE_REFERENCE`。目标形态采用自包含编码（如 base64url JSON）或带数量/TTL 上限的轻量缓存，避免磁盘小文件无限增长。*当前 `v0.2.3` 每次读取都会在 `references/` 下持久化 HMAC 签名 JSON 且无清理机制（Phase 2 替换）。*
+- **引用与游标**：`message-ref`（`m1`）、`media-ref`（`f1`）、列表/历史游标（`c1`/`h1`）与导出检查点（`e1`）绑定实例、账号、运行代次与会话，重启或切号返回 `STALE_REFERENCE`；采用自包含 base64url JSON 编码，不向磁盘写小文件。`w1` 事件监听检查点使用带数量上限（64 条）与 24 小时 TTL 的有界本地缓存。
 - **发现与导出**：`group members` 的 `role` 为后端快照（上游缓存延迟见 [evidence/upstream-napcat.md](../evidence/upstream-napcat.md#已知上游行为与限制)）。`message export` 输出 `qq-cli-ndjson-v1`（上限 64 MiB，`.qq-cli-export.lock` 协调并发，默认拒覆盖，仅 `--resume` 按正文 SHA-256 与作用域续写）。`GetFriendMsgHistory` 空历史报错保留原 `BACKEND_REJECTED`。
 - **消息、转发与附件发送**：
   - 合并转发 `expanded: true` 仅展开后端返回节点。
   - 文本支持 `--text`/`--text-file`/`--stdin`（互斥，有效 UTF-8，非空且 ≤64 KiB，不自动拆分，CQ 文本按纯文本发送）。
-  - 附件支持 `--image`、`--file` 与 `--voice`，三者合计最多 16 项，单文件非空且 ≤128 MiB，仅接受本地文件。因 NapCat 内部发送可能清理源路径，发送前先复制到自有临时目录，再经单次 `send_*` 发送（不先调 `upload_*`，因上游 `upload_*` 会直接发消息）。目标形态发后或超时自动清理临时副本，不需 HMAC `a1` 签名与长期保留链。*当前 `v0.2.3` 仍使用 `a1` 签名影本与 1 GiB / 256 项配额（Phase 2 简化）。*
+  - 附件支持 `--image`、`--file` 与 `--voice`，三者合计最多 16 项，单文件非空且 ≤128 MiB，仅接受本地文件。因 NapCat 内部发送可能清理源路径，发送前先复制到自有临时目录并在 `.qq-cli-attachment.json` 保存普通元数据（无 HMAC `a1` 签名或 `attachment-removals/` 日志），再经单次 `send_*` 发送（不先调 `upload_*`，因上游 `upload_*` 会直接发消息）；预检/鉴权拒绝时立即清理，已发送副本由 `media prune` 按 24 小时保留期清理（含无 `--request-id` 的临时副本）。
 - **媒体下载与清理**：
   - `media download` 不信任后端直接返回的本地路径。图片从新鲜 `get_msg` 同位置元素恢复 HTTPS（允许 `gchat.qpic.cn`、`multimedia.nt.qq.com.cn`、`gxh.vip.qq.com`，无 API token/代理/重定向/重试，响应 200、≤128 MiB）；独立 `file_id`（含群文件 `/uuid`）与语音 `record`（可选 `--format` 转换）走 base64 字节路径（≤128 MiB 解码上限，未启用 `enableLocalFile2Url` 返回 `MEDIA_BYTES_UNAVAILABLE`）。
   - `media prune` 仅清理自有临时附件缓存，不触碰 QQ 缓存（上游缓存清理走 `napcat clean-cache`）。

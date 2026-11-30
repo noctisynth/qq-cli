@@ -170,8 +170,7 @@ fn managed_cards_are_reads_and_button_clicks_use_verified_sequences_once_only() 
             process_started: None,
         });
         tx.commit().unwrap();
-        let refs =
-            References::open(&store, &creds.0, Instant::now() + Duration::from_secs(5)).unwrap();
+        let refs = References::for_store(&store);
         let token = refs
             .issue(
                 "m1",

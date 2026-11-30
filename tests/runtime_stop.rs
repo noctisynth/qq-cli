@@ -52,9 +52,7 @@ fn pending_version_intent_blocks_public_start_before_artifact_or_account_access(
         .with_file_name("original-target-installation");
     tx.registry.installations.push(target.clone());
     tx.commit().unwrap();
-    let refs =
-        qq_cli::storage::references::References::existing(&fixture.store, &fixture.credentials)
-            .unwrap();
+    let refs = qq_cli::storage::references::References::for_store(&fixture.store);
     qq_cli::napcat::runtime::version_intent::begin(
         &fixture.store,
         &refs,
@@ -225,37 +223,8 @@ fn missing_dispatch_proof_or_signing_key_never_stops_the_running_process() {
         .unwrap();
     assert!(!fixture.store.root().join("instance-stops").exists());
     std::fs::write(&file, original).unwrap();
-    let original = fixture.credentials.get("reference-signing-key").unwrap();
-    fixture.credentials.delete("reference-signing-key").unwrap();
     let (code, value) = fixture.run("napcat.stop", &[]);
-    assert_ne!(code, 0, "{value}");
-    assert_eq!(value["error"]["code"], "CREDENTIAL_NOT_FOUND");
-    assert!(fixture.credentials.get("reference-signing-key").is_err());
-    fixture
-        .process
-        .as_ref()
-        .unwrap()
-        .verify(deadline())
-        .unwrap();
-    assert!(!fixture.store.root().join("instance-stops").exists());
-    fixture
-        .credentials
-        .set("reference-signing-key", &original)
-        .unwrap();
-    assert_eq!(
-        fixture.credentials.get("reference-signing-key").unwrap(),
-        original
-    );
-    let fresh = qq_cli::storage::credentials::SystemCredentials::new(fixture.store.root()).unwrap();
-    assert_eq!(fresh.get("reference-signing-key").unwrap(), original);
-    let (code, value) = fixture.run("napcat.stop", &[]);
-    assert_eq!(
-        code,
-        0,
-        "{value}; parent credential present after call: {}; fresh credential present after call: {}",
-        fixture.credentials.get("reference-signing-key").is_ok(),
-        fresh.get("reference-signing-key").is_ok()
-    );
+    assert_eq!(code, 0, "{value}");
 }
 
 #[test]
@@ -270,8 +239,6 @@ fn ambiguous_stop_does_not_access_secrets_and_explicit_selection_still_works() {
     another.id = "another-instance".into();
     tx.registry.instances.push(another);
     tx.commit().unwrap();
-    let signing_key = fixture.credentials.get("reference-signing-key").unwrap();
-    fixture.credentials.delete("reference-signing-key").unwrap();
     let (code, value) = fixture.run("napcat.stop", &[]);
     assert_eq!(code, 2, "{value}");
     assert_eq!(value["error"]["code"], "INSTANCE_AMBIGUOUS");
@@ -283,10 +250,6 @@ fn ambiguous_stop_does_not_access_secrets_and_explicit_selection_still_works() {
         .as_ref()
         .unwrap()
         .verify(deadline())
-        .unwrap();
-    fixture
-        .credentials
-        .set("reference-signing-key", &signing_key)
         .unwrap();
     let (code, value) = fixture.run("napcat.stop", &["--instance", "original-instance"]);
     assert_eq!(code, 0, "{value}");
@@ -326,7 +289,7 @@ fn unavailable_original_job_with_pending_stop_remains_unknown_without_stopping_a
     let fixture = Fixture::new(
         "unavailable_original_job_with_pending_stop_remains_unknown_without_stopping_a_replacement",
     );
-    let refs = References::existing(&fixture.store, &fixture.credentials).unwrap();
+    let refs = References::for_store(&fixture.store);
     let file = std::fs::read_dir(fixture.store.root().join("run-jobs"))
         .unwrap()
         .next()

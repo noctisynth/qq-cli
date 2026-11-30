@@ -160,7 +160,6 @@ mod owned {
     use super::*;
     use qq_cli::storage::{
         credentials::{Credentials, SystemCredentials},
-        references::References,
         state::{Installation, Instance, Store},
     };
     use std::time::{Duration, Instant};
@@ -296,21 +295,13 @@ mod owned {
                                         .unwrap(),
                                         b"synthetic-online-input"
                                     );
-                                    let pointer: Value = serde_json::from_slice(
+                                    let own: Value = serde_json::from_slice(
                                         &std::fs::read(
                                             path.parent().unwrap().join(".qq-cli-attachment.json"),
                                         )
                                         .unwrap(),
                                     )
                                     .unwrap();
-                                    let refs = References::existing(
-                                        &Store::new(native_root.clone()),
-                                        &SystemCredentials::new(&native_root).unwrap(),
-                                    )
-                                    .unwrap();
-                                    let own: Value = refs
-                                        .get("a1", pointer["reference"].as_str().unwrap())
-                                        .unwrap();
                                     assert_eq!(own["persistent"], true);
                                     assert!(payload.get("file").is_none());
                                     if mode == "send-timeout" {

@@ -556,9 +556,7 @@ fn managed_cli_recovers_signed_service_and_withholds_reads_after_account_or_reco
         key: key.clone(),
         root: root.to_owned(),
     };
-    let refs =
-        qq_cli::storage::references::References::open(&store, &cleanup.credentials, deadline())
-            .unwrap();
+    let refs = qq_cli::storage::references::References::for_store(&store);
     cleanup.credentials.set(&key, TOKEN).unwrap();
     let mut tx = store.transaction(deadline()).unwrap();
     tx.registry.installations.push(Installation {

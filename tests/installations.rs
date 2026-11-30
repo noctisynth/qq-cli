@@ -27,7 +27,7 @@ impl Read for MustNotRead {
 fn owned_installation_registers_idempotently_and_uninstall_preserves_unrelated_state() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [81; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     let result = serde_json::to_value(
         installation::import(Cursor::new(&bytes), &release, &store, &refs, deadline()).unwrap(),
@@ -72,7 +72,7 @@ fn owned_installation_registers_idempotently_and_uninstall_preserves_unrelated_s
 fn stopped_instance_references_and_modified_unknown_files_prevent_uninstall() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [82; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     installation::import(Cursor::new(bytes), &release, &store, &refs, deadline()).unwrap();
     let installed = store.read().unwrap().installations[0].clone();
@@ -140,21 +140,13 @@ fn stopped_instance_references_and_modified_unknown_files_prevent_uninstall() {
 }
 
 #[test]
-fn namespace_or_signature_mismatch_never_deletes_user_paths() {
+fn modified_installation_path_never_deletes_user_paths() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [83; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     installation::import(Cursor::new(bytes), &release, &store, &refs, deadline()).unwrap();
     let installed = store.read().unwrap().installations[0].clone();
-    let foreign = References::with_key(store.root().join("references"), [84; 32]);
-    assert_eq!(
-        installation::uninstall(&store, &installed.id, &foreign, deadline())
-            .err()
-            .unwrap()
-            .code,
-        "REFERENCE_INVALID"
-    );
     let protected = temp.path().join("user-data");
     std::fs::create_dir(&protected).unwrap();
     std::fs::write(protected.join("keep.txt"), b"preserved").unwrap();
@@ -194,7 +186,7 @@ fn publication_before_registry_failure_recovers_only_the_original_owned_artifact
     }
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [85; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     let obstruction = store.root().join("registry.json");
     assert_eq!(
@@ -232,7 +224,7 @@ fn publication_before_registry_failure_recovers_only_the_original_owned_artifact
 fn absent_authorization_does_not_block_original_synthetic_import() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [86; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, mut release) = fixture();
     release.authorization_evidence = None;
     installation::import(
@@ -263,7 +255,7 @@ fn a_large_member_manifest_remains_authenticated_above_the_message_reference_bud
     let deadline = || Instant::now() + Duration::from_secs(30);
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [89; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..680 {
         writer
@@ -310,7 +302,7 @@ fn interrupted_removal_resumes_a_remaining_subset_and_keeps_its_journal() {
     use std::os::windows::fs::OpenOptionsExt;
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [87; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     installation::import(Cursor::new(bytes), &release, &store, &refs, deadline()).unwrap();
     let installed = store.read().unwrap().installations[0].clone();
@@ -352,7 +344,7 @@ fn registry_commit_failure_after_physical_removal_can_be_retried_without_data_lo
     use std::os::windows::fs::OpenOptionsExt;
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [88; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     installation::import(Cursor::new(bytes), &release, &store, &refs, deadline()).unwrap();
     let installed = store.read().unwrap().installations[0].clone();
@@ -380,7 +372,7 @@ fn registry_commit_failure_after_physical_removal_can_be_retried_without_data_lo
 fn installation_path_aliases_reuse_verify_and_uninstall_without_rewriting_manifest() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [91; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     installation::import(Cursor::new(bytes), &release, &store, &refs, deadline()).unwrap();
     let mut tx = store.transaction(deadline()).unwrap();
@@ -416,7 +408,7 @@ fn installation_path_aliases_reuse_verify_and_uninstall_without_rewriting_manife
 fn a_different_parent_with_the_same_leaf_name_is_not_an_installation_alias() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [92; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = fixture();
     installation::import(Cursor::new(bytes), &release, &store, &refs, deadline()).unwrap();
     let mut installed = store.read().unwrap().installations.remove(0);
@@ -435,7 +427,7 @@ fn a_different_parent_with_the_same_leaf_name_is_not_an_installation_alias() {
 fn unpinned_explicit_semver_version_imports_verifies_and_rejects_missing_entrypoints() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [93; 32]);
+    let refs = References::new(store.root().join("references"));
     let release = qq_cli::napcat::install::catalog::lookup("v4.19.0").unwrap();
     let mut bad_zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     bad_zip

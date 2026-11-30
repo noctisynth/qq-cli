@@ -1,13 +1,11 @@
 use crate::core::contracts::write::Fingerprint;
-// Snapshot explicitly supplied files before a future write intent is bound to bytes.
-// Retained snapshots have signed request/scope ownership; no backend action occurs here.
+// Snapshot explicitly supplied files before a write so NapCat cannot delete user originals.
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::core::domain::{Scope, decimal_id, request_key};
 use crate::core::error::{AppError, Result};
 use crate::messaging::media::{MAX_DOWNLOAD_BYTES, Transfer, copy_from_cache};
-use crate::storage::references::References;
 use crate::storage::state::{Store, atomic_json, private_dir, reject_links};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,6 +13,10 @@ use std::io::Read;
 
 pub use crate::core::contracts::write::Kind;
 pub(crate) mod tree;
+
+fn schema_one() -> u8 {
+    1
+}
 
 #[derive(Default)]
 struct Binding<'a> {
@@ -58,31 +60,21 @@ impl Snapshot {
             sha256: self.transfer.sha256.clone(),
         }
     }
-    /// Sign request/scope ownership before any asynchronous write. The caller must
-    /// still associate the snapshot with its durable intent; never delete on unknown.
+    /// Record request/scope metadata before an asynchronous write.
     pub fn retain(
         self,
         store: &Store,
-        references: &References,
         request: &str,
         scope: &Scope,
         deadline: Instant,
     ) -> Result<Retained> {
         validate_binding(request, scope)?;
         let _transaction = store.transaction(deadline)?;
-        self.retain_bound(
-            store,
-            references,
-            request,
-            scope,
-            Binding::default(),
-            deadline,
-        )
+        self.retain_bound(store, request, scope, Binding::default(), deadline)
     }
     pub(crate) fn retain_persistent(
         self,
         store: &Store,
-        references: &References,
         request: &str,
         scope: &Scope,
         deadline: Instant,
@@ -91,7 +83,6 @@ impl Snapshot {
         let _transaction = store.transaction(deadline)?;
         self.retain_bound(
             store,
-            references,
             request,
             scope,
             Binding {
@@ -104,14 +95,12 @@ impl Snapshot {
     pub(crate) fn retain_for_intent(
         self,
         intent: &crate::requests::ledger::Intent<'_>,
-        references: &References,
         deadline: Instant,
     ) -> Result<Retained> {
         let (store, record) = intent.attachment_context();
         let _transaction = store.transaction(deadline)?;
         self.retain_bound(
             store,
-            references,
             &record.request_id,
             &record.scope,
             Binding {
@@ -124,14 +113,12 @@ impl Snapshot {
     pub(crate) fn retain_persistent_for_intent(
         self,
         intent: &crate::requests::ledger::Intent<'_>,
-        references: &References,
         deadline: Instant,
     ) -> Result<Retained> {
         let (store, record) = intent.attachment_context();
         let _transaction = store.transaction(deadline)?;
         self.retain_bound(
             store,
-            references,
             &record.request_id,
             &record.scope,
             Binding {
@@ -144,7 +131,6 @@ impl Snapshot {
     fn retain_bound(
         self,
         store: &Store,
-        references: &References,
         request: &str,
         scope: &Scope,
         binding: Binding<'_>,
@@ -152,6 +138,7 @@ impl Snapshot {
     ) -> Result<Retained> {
         let directory = owned_directory(self.directory.path(), store)?;
         let owned = Owned {
+            schema_version: 1,
             directory: directory.clone(),
             request_id: request.into(),
             scope: scope.clone(),
@@ -168,14 +155,7 @@ impl Snapshot {
             source_directory: self.source_directory,
         };
         verify_bytes(&directory.join(&owned.name), &owned, deadline)?;
-        let reference = references.issue("a1", &owned)?;
-        atomic_json(
-            &directory.join(MARKER),
-            &Pointer {
-                schema_version: 1,
-                reference,
-            },
-        )?;
+        atomic_json(&directory.join(MARKER), &owned)?;
         let retained = Retained {
             directory,
             path: owned.directory.join(&owned.name),
@@ -203,12 +183,17 @@ impl Retained {
     pub fn fingerprint(&self) -> &Fingerprint {
         &self.fingerprint
     }
+    pub fn discard(self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
 }
 
 pub(crate) const MARKER: &str = ".qq-cli-attachment.json";
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Owned {
+    #[serde(default = "schema_one")]
+    pub(crate) schema_version: u8,
     #[serde(default, skip_serializing_if = "transient")]
     pub(crate) source_directory: bool,
     #[serde(default, skip_serializing_if = "transient")]
@@ -224,17 +209,10 @@ pub(crate) struct Owned {
     #[serde(default)]
     pub(crate) intent_payload_hash: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(crate) struct Pointer {
-    pub(crate) schema_version: u8,
-    pub(crate) reference: String,
-}
 
 pub fn load(
     directory: &Path,
     store: &Store,
-    references: &References,
     request: &str,
     scope: &Scope,
     deadline: Instant,
@@ -242,12 +220,12 @@ pub fn load(
     validate_binding(request, scope)?;
     let _transaction = store.transaction(deadline)?;
     let directory = owned_directory(directory, store)?;
-    let pointer: Pointer = crate::storage::references::checkpoint(&directory.join(MARKER))?;
-    if pointer.schema_version != 1 {
-        return Err(ownership());
-    }
-    let owned: Owned = references.get("a1", &pointer.reference)?;
-    if owned.directory != directory || owned.scope != *scope || owned.request_id != request {
+    let owned: Owned = crate::storage::references::checkpoint(&directory.join(MARKER))?;
+    if owned.schema_version != 1
+        || owned.directory != directory
+        || owned.scope != *scope
+        || owned.request_id != request
+    {
         return Err(ownership());
     }
     if let Some(hash) = &owned.intent_payload_hash {

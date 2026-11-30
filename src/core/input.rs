@@ -100,14 +100,17 @@ impl FromStr for Rfc3339 {
         Ok(Self(value.into()))
     }
 }
+pub const MAX_HANDLE_BYTES: usize = 16 * 1024;
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(transparent)]
-pub struct Handle(#[schemars(length(min = 1, max = 128))] String);
+pub struct Handle(#[schemars(length(min = 1, max = MAX_HANDLE_BYTES))] String);
 impl FromStr for Handle {
     type Err = String;
     fn from_str(value: &str) -> Result<Self, String> {
-        if value.is_empty() || value.len() > 128 {
-            return Err("Expected a reference of 1 to 128 bytes".into());
+        if value.is_empty() || value.len() > MAX_HANDLE_BYTES {
+            return Err(format!(
+                "Expected a reference of 1 to {MAX_HANDLE_BYTES} bytes"
+            ));
         }
         Ok(Self(value.into()))
     }

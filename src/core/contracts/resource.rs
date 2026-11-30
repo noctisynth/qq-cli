@@ -161,7 +161,7 @@ pub enum CollectionPage {
         stop_reason: Limit,
         coverage: Coverage,
         #[serde(rename = "nextCursor")]
-        #[schemars(regex(pattern = "^c1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$"))]
+        #[schemars(regex(pattern = "^c1\\.[A-Za-z0-9_-]+$"))]
         next_cursor: String,
     },
 }

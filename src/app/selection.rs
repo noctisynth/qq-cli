@@ -14,8 +14,8 @@ use std::time::Instant;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod tests;
 pub(super) enum Resolution {
-    Immediate(Envelope),
-    Selected(Selection),
+    Immediate(Box<Envelope>),
+    Selected(Box<Selection>),
 }
 pub(super) struct Selection {
     pub instance: Instance,
@@ -113,9 +113,9 @@ pub(super) fn resolve(
             && !(matches!(instance.state.as_str(), "starting" | "login_required")
                 && has_run_record(store, instance)?)
         {
-            return Ok(Resolution::Immediate(Envelope::typed(
+            return Ok(Resolution::Immediate(Box::new(Envelope::typed(
                 crate::messaging::session::unverified_status(instance)?,
-            )));
+            ))));
         }
         if !write_command && !matches!(cli.command, Command::Status) {
             crate::messaging::session::require_api_ready(instance)?;
@@ -154,11 +154,7 @@ pub(super) fn resolve(
                     | MessageCommand::Export(_)
             }
         ) {
-        Some(if infer_scope {
-            References::existing(store, &credentials)?
-        } else {
-            References::open(store, &credentials, deadline)?
-        })
+        Some(References::for_store(store))
     } else {
         None
     };
@@ -229,9 +225,9 @@ pub(super) fn resolve(
         crate::messaging::session::require_api_ready(&instance)?;
     }
     crate::core::deadline::check(deadline)?;
-    Ok(Resolution::Selected(Selection {
+    Ok(Resolution::Selected(Box::new(Selection {
         instance,
         credentials,
         references,
-    }))
+    })))
 }

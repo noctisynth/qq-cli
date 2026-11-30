@@ -366,21 +366,13 @@ mod owned {
                                         native_root.join("attachments").canonicalize().unwrap()
                                     ));
                                     assert_eq!(std::fs::read(&path).unwrap(), b"synthetic-source");
-                                    let pointer: Value = serde_json::from_slice(
+                                    let own: Value = serde_json::from_slice(
                                         &std::fs::read(
                                             path.parent().unwrap().join(".qq-cli-attachment.json"),
                                         )
                                         .unwrap(),
                                     )
                                     .unwrap();
-                                    let refs = References::existing(
-                                        &Store::new(native_root.clone()),
-                                        &SystemCredentials::new(&native_root).unwrap(),
-                                    )
-                                    .unwrap();
-                                    let own: Value = refs
-                                        .get("a1", pointer["reference"].as_str().unwrap())
-                                        .unwrap();
                                     let record = qq_cli::requests::ledger::get(
                                         &Store::new(native_root.clone()),
                                         "files-example",
@@ -416,9 +408,7 @@ mod owned {
                 tx.registry.instances.push(other);
                 tx.commit().unwrap();
 
-                let refs =
-                    References::open(&store, &_vault.0, Instant::now() + Duration::from_secs(5))
-                        .unwrap();
+                let refs = References::for_store(&store);
                 let scope = qq_cli::core::domain::Scope {
                     instance_id: "instance-example".into(),
                     account: "10001".into(),

@@ -1,5 +1,4 @@
 //! CLI composition only; platform preparation and process effects stay in runtime::macos.
-mod authorization;
 use super::*;
 use crate::{cli::args::StartArgs, napcat::runtime::macos::start as engine};
 
@@ -20,7 +19,7 @@ pub(super) fn update(
         ));
     }
     let credentials = SystemCredentials::new(store.root())?;
-    let references = References::existing(store, &credentials)?;
+    let references = References::for_store(store);
     let context = engine::Context {
         store,
         references: &references,
@@ -52,7 +51,7 @@ pub(super) fn rollback(
         ));
     }
     let credentials = SystemCredentials::new(store.root())?;
-    let references = References::existing(store, &credentials)?;
+    let references = References::for_store(store);
     let context = engine::Context {
         store,
         references: &references,
@@ -70,7 +69,7 @@ pub(super) fn restart(
     deadline: Instant,
 ) -> Result<Envelope> {
     let credentials = SystemCredentials::new(store.root())?;
-    let references = References::existing(store, &credentials)?;
+    let references = References::for_store(store);
     let context = engine::Context {
         store,
         references: &references,
@@ -145,10 +144,7 @@ pub(super) fn start(
     }
     drop(store.transaction(deadline)?);
     let credentials = SystemCredentials::new(store.root())?;
-    if args.authorize_keychain {
-        authorization::execute(store, &credentials, registered, selected.as_ref(), deadline)?;
-    }
-    let references = References::open(store, &credentials, deadline)?;
+    let references = References::for_store(store);
     let context = engine::Context {
         store,
         references: &references,

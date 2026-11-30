@@ -105,7 +105,7 @@ fn fixture(root: &Path) -> (Store, References, Plan) {
         process_started: None,
     });
     transaction.commit().unwrap();
-    let refs = References::with_key(store.root().join("references"), [95; 32]);
+    let refs = References::new(store.root().join("references"));
     (store, refs, plan)
 }
 fn directory(store: &Store, plan: &Plan) -> PathBuf {
@@ -547,7 +547,7 @@ fn main() {
     std::fs::copy(installation.join("napimain.exe"), &executable).unwrap();
     let mut tx = store.transaction(until()).unwrap();
     tx.registry.installations[0].directory = installation;
-    tx.registry.installations[0].digest = release.archive.sha256.into();
+    tx.registry.installations[0].digest = release.archive.sha256.clone().unwrap();
     tx.registry.instances[0].endpoint = format!("http://127.0.0.1:{}/", plan.ports.http);
     tx.registry.instances[0].ws_endpoint =
         Some(format!("ws://127.0.0.1:{}/event", plan.ports.events));
@@ -618,7 +618,7 @@ fn main() {
             let mut old = tx.registry.installations[0].clone();
             old.id = "original-previous-installation".into();
             old.version = "v4.18.37".into();
-            old.digest = catalog::lookup("v4.18.37").unwrap().archive.sha256.into();
+            old.digest = catalog::lookup("v4.18.37").unwrap().archive.sha256.unwrap();
             old.directory = old
                 .directory
                 .with_file_name("original-previous-installation");

@@ -14,7 +14,7 @@ The installer downloads the latest stable macOS release, automatically verifies 
 
 Use the returned executable path until PATH is refreshed. No account number, endpoint URL, API token or config file is needed for default setup. Skill export and host installation follow the shared task instructions.
 
-Re-run the installer to upgrade; it retains older executables. If Keychain access fails, preserve credentials and the previous executable. Within the user's authorization, run `qq-cli --instance ID napcat start --authorize-keychain --timeout 1800`; let the user enter the login keychain password and choose **Always Allow** for that CLI. Authorization uses the command's remaining total timeout, at most 1800 seconds. After timeout, dismiss stale system prompts before retrying. Confirm that subsequent `status` or reads work without dialogs; otherwise use the previous CLI while resolving access. Never delete or replace signing keys. To uninstall the command, invoke the same downloaded script with `/bin/bash -c SCRIPT -- --uninstall`; it preserves versions, QQ data and credentials.
+Re-run the installer to upgrade; it retains older executables. Instance API/control tokens are stored in a `0600` private file (`credentials.json`) inside the state directory, so upgrades do not require macOS Keychain authorization dialogs. To uninstall the command, invoke the same downloaded script with `/bin/bash -c SCRIPT -- --uninstall`; it preserves versions, QQ data and credentials.
 
 ## First session
 

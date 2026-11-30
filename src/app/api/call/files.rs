@@ -3,7 +3,6 @@ use crate::{
     core::error::{AppError, Result},
     messaging::attachments::Snapshot,
     requests::ledger::Intent,
-    storage::references::References,
 };
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -68,7 +67,6 @@ impl Files {
         intent: Option<&Intent<'_>>,
         store: &crate::storage::state::Store,
         scope: &crate::core::domain::Scope,
-        references: &References,
         deadline: Instant,
     ) -> Result<Value> {
         let paths = self
@@ -90,18 +88,16 @@ impl Files {
         for file in self.snapshots {
             if let Some(intent) = intent {
                 if self.persistent {
-                    let _retained =
-                        file.retain_persistent_for_intent(intent, references, deadline)?;
+                    let _retained = file.retain_persistent_for_intent(intent, deadline)?;
                 } else {
-                    let _retained = file.retain_for_intent(intent, references, deadline)?;
+                    let _retained = file.retain_for_intent(intent, deadline)?;
                 }
             } else {
                 let key = ephemeral.as_deref().ok_or_else(AppError::storage)?;
                 if self.persistent {
-                    let _retained =
-                        file.retain_persistent(store, references, key, scope, deadline)?;
+                    let _retained = file.retain_persistent(store, key, scope, deadline)?;
                 } else {
-                    let _retained = file.retain(store, references, key, scope, deadline)?;
+                    let _retained = file.retain(store, key, scope, deadline)?;
                 }
             }
         }

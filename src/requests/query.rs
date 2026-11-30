@@ -70,7 +70,8 @@ pub fn get(
             Ok(Envelope::typed(data).scoped(record.scope))
         }
         Err(error) if error.code == "REQUEST_NOT_FOUND" && has_start => {
-            let refs = References::existing(store, credentials)?;
+            let _ = credentials;
+            let refs = References::for_store(store);
             start(store, &refs, key, instance, deadline)
         }
         Err(error) => Err(error),

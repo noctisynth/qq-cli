@@ -20,7 +20,7 @@ impl Fixture {
             .join(format!("{}.dmg", record::hash(b"synthetic")));
         std::fs::write(&path, b"synthetic").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let references = References::with_key(store.root().join("references"), [72; 32]);
+        let references = References::new(store.root().join("references"));
         Self {
             _temp: temp,
             store,
@@ -151,7 +151,7 @@ fn synthetic_mount_completes_recovers_and_rejects_detached_receipt() {
     let path = cache.join(format!("{digest}.dmg"));
     std::fs::rename(&dmg, &path).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let references = References::with_key(store.root().join("references"), [73; 32]);
+    let references = References::new(store.root().join("references"));
     let inspect =
         || Image::inspect_expected(&path, bytes.len() as u64, &digest, deadline()).unwrap();
     let mount_path = std::cell::RefCell::new(None);
@@ -240,7 +240,7 @@ fn interrupted_fixture() {
         return;
     };
     let store = Store::new(root.into());
-    let references = References::with_key(store.root().join("references"), [72; 32]);
+    let references = References::new(store.root().join("references"));
     let path = store
         .root()
         .join("qq-images")

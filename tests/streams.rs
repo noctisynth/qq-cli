@@ -365,8 +365,7 @@ mod owned {
                 "instance-example",
                 "owned::managed_native_streams_preserve_raw_packets_and_publish_only_verified_transfers",
             );
-            let refs = References::open(&store, &vault.0, Instant::now() + Duration::from_secs(5))
-                .unwrap();
+            let refs = References::for_store(&store);
             let media_token = if media {
                 let scope = Scope {
                     account: "10001".into(),

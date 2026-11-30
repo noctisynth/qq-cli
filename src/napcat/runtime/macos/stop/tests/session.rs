@@ -31,7 +31,7 @@ impl Fixture {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-        let refs = References::with_key(store.root().join("references"), [74; 32]);
+        let refs = References::new(store.root().join("references"));
         let installation = Installation {
             id: "install".into(),
             version: "synthetic".into(),
@@ -362,12 +362,10 @@ fn unknown_foreign_candidate_is_preserved_then_the_original_stop_can_resume() {
     owned.child.wait().unwrap();
 }
 #[test]
-fn changed_installation_or_foreign_signing_key_rejects_before_stopping() {
+fn changed_installation_rejects_before_stopping() {
     let fixture = Fixture::new();
     let program = Program::new();
     let mut owned = fixture.launch(&program, false);
-    let wrong = References::with_key(fixture.store.root().join("references"), [75; 32]);
-    assert!(execute(&fixture.store, &wrong, &fixture.instance(), deadline()).is_err());
     assert!(owned.child.try_wait().unwrap().is_none());
     assert!(
         !owned

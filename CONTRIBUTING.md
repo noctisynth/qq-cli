@@ -74,7 +74,7 @@ macOS包也可本地生成（先执行`cargo fetch --locked`）：
 
 `scripts/install-macos.sh`使用macOS自带Bash、curl、JXA、ditto和校验工具，不要求最终用户安装Python、Git或Rust。默认查询稳定Release，只有唯一同仓macOS资产及校验清单才继续；也可显式传入`--archive ZIP --checksums FILE`离线安装。校验摘要、包条目、原生架构及权限后，在`~/.local/lib/qq-cli/versions/SHA256`保留独立程序，只原子切换`~/.local/bin/qq-cli`入口。自定义目录分别用`--directory`和`--bin-directory`，不得包含符号链接；已有非受管命令拒绝覆盖。安装器不执行下载程序，不写shell配置或Keychain，不清除quarantine；系统ditto可重新生成quarantine时间/来源字段，不能声称逐字节保全。
 
-升级保留前版，重复安装核对原文件不覆盖变化内容；`--uninstall`只退役受管命令链接，保留版本和运行数据。安装锁遗留时先核查原安装进程，不自动删锁重试。合成测试覆盖本地安装/升级/卸载、自动校验、模拟Release发现及双平台资产汇总，不访问真实QQ或凭据。Keychain访问被系统拒绝时由用户显式授权，保留原条目及旧程序；打包流程不要求Developer ID证书，也不执行notarization。
+升级保留前版，重复安装核对原文件不覆盖变化内容；`--uninstall`只退役受管命令链接，保留版本和运行数据。安装锁遗留时先核查原安装进程，不自动删锁重试。合成测试覆盖本地安装/升级/卸载、自动校验、模拟Release发现及双平台资产汇总，不访问真实QQ或凭据。macOS实例令牌默认保存在状态目录的`0600`私有文件，不依赖系统Keychain；打包流程不要求Developer ID证书，也不执行notarization。
 
 远端启用时，仓库默认分支需为main，并允许Actions创建PR。发布job默认使用GITHUB_TOKEN；如需机器人创建的版本PR自动触发PR工作流，可配置具有本仓contents/PR写权限的GitHub App或PAT为`SEMIFOLD_TOKEN`。未配置时遵守GitHub对GITHUB_TOKEN所发事件的触发限制；版本PR检查可能需要人工批准，也可在release分支手动运行Quality。建议将Windows质量检查列为合并条件；仓库规则仍由维护者配置。
 

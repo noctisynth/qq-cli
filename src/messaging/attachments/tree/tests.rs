@@ -31,7 +31,6 @@ fn directory_snapshots_are_stable_content_bound_retained_and_not_granted_by_quot
     std::fs::write(root.join("first.txt"), b"first").unwrap();
     std::fs::write(root.join("nested/second.txt"), b"second").unwrap();
     let store = Store::new(t.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [7; 32]);
     let first = prepare(&root, &store, &instance(), deadline()).unwrap();
     let second = prepare(&root, &store, &instance(), deadline()).unwrap();
     assert_eq!(
@@ -47,13 +46,12 @@ fn directory_snapshots_are_stable_content_bound_retained_and_not_granted_by_quot
         b"first"
     );
     let retained = first
-        .retain(&store, &refs, "tree-example", &scope(), deadline())
+        .retain(&store, "tree-example", &scope(), deadline())
         .unwrap();
     assert!(
         super::super::load(
             retained.directory(),
             &store,
-            &refs,
             "tree-example",
             &scope(),
             deadline()
@@ -66,7 +64,6 @@ fn directory_snapshots_are_stable_content_bound_retained_and_not_granted_by_quot
     drop(plain);
     let result = cache::prune(
         &store,
-        &refs,
         None,
         SystemTime::now() + Duration::from_secs(2 * 24 * 60 * 60),
         deadline(),
@@ -82,7 +79,6 @@ fn directory_snapshots_are_stable_content_bound_retained_and_not_granted_by_quot
         super::super::load(
             retained.directory(),
             &store,
-            &refs,
             "tree-example",
             &scope(),
             deadline()

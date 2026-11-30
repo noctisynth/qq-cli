@@ -10,7 +10,7 @@ fn deadline() -> Instant {
 fn local_source_is_verified_and_cached_import_does_not_reopen_it() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [53; 32]);
+    let refs = References::new(store.root().join("references"));
     let (bytes, release) = common::synthetic_release();
     let path = temp.path().join("original.zip");
     std::fs::write(&path, bytes).unwrap();
@@ -28,7 +28,7 @@ fn local_source_is_verified_and_cached_import_does_not_reopen_it() {
 fn rejected_sources_create_no_installation_and_do_not_echo_paths() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [54; 32]);
+    let refs = References::new(store.root().join("references"));
     let (_, release) = common::synthetic_release();
     let path = temp.path().join("synthetic-private-input.zip");
     let error = acquire::install(&release, Some(&path), &store, &refs, deadline())
@@ -91,25 +91,11 @@ fn public_install_checks_catalog_before_platform_credentials_or_local_source() {
     )
     .unwrap();
     let missing = temp.path().join("synthetic-private-input.zip");
-    // Import cannot inspect the source until the original signing authority is available.
-    let (source_code, source_exit) = if cfg!(windows) {
-        ("ARTIFACT_SOURCE_UNAVAILABLE", 6)
-    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        ("SIGNING_KEY_REQUIRED", 4)
-    } else {
-        ("PLATFORM_UNSUPPORTED", 4)
-    };
+    let (source_code, source_exit) = ("ARTIFACT_SOURCE_UNAVAILABLE", 6);
     for (version, code, exit) in [
         ("latest", "VERSION_UNSUPPORTED", 4),
         ("v4.18.38", source_code, source_exit),
     ] {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        if version != "latest" {
-            // Exercise the real vault read without provisioning a CLI-owned key that
-            // a differently signed test executable cannot reliably clean up.
-            std::fs::create_dir_all(state.join("references")).unwrap();
-            std::fs::write(state.join("references/synthetic-existing"), b"synthetic").unwrap();
-        }
         let output = Command::new(env!("CARGO_BIN_EXE_qq-cli"))
             .args(["napcat", "install", "--version", version, "--from"])
             .arg(&missing)

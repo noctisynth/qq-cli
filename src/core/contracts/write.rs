@@ -170,7 +170,7 @@ pub enum DownloadKind {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Download {
-    #[schemars(regex(pattern = "^f1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$"))]
+    #[schemars(regex(pattern = "^f1\\.[A-Za-z0-9_-]+$"))]
     pub media_ref: String,
     pub kind: DownloadKind,
     #[schemars(range(max = 134217728_u64))]

@@ -131,8 +131,7 @@ fn transcription_is_source_bound_once_only_and_never_persists_text() {
             process_started: None,
         });
         tx.commit().unwrap();
-        let refs =
-            References::open(&store, &creds.0, Instant::now() + Duration::from_secs(5)).unwrap();
+        let refs = References::for_store(&store);
         let token = refs
             .issue(
                 "m1",

@@ -187,8 +187,7 @@ fn owned_message_actions_validate_locators_inside_the_intent_and_never_replay() 
             tx.registry.instances.push(other);
         }
         tx.commit().unwrap();
-        let references =
-            References::open(&store, &creds.0, Instant::now() + Duration::from_secs(5)).unwrap();
+        let references = References::for_store(&store);
         let locator = Locator {
             scope: Scope {
                 instance_id: "instance-example".into(),

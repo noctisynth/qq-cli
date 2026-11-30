@@ -37,7 +37,7 @@ fn setup() -> (
 ) {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [98; 32]);
+    let refs = References::new(store.root().join("references"));
     let installed = |version: &str| {
         let release = release::lookup(version).unwrap();
         Installation {

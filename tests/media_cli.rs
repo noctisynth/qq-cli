@@ -142,8 +142,7 @@ fn media_cli_infers_scoped_file_source_and_publishes_only_verified_bytes() {
             "instance-example",
             "media_cli_infers_scoped_file_source_and_publishes_only_verified_bytes",
         );
-        let refs =
-            References::open(&store, &vault.0, Instant::now() + Duration::from_secs(3)).unwrap();
+        let refs = References::for_store(&store);
         let message = qq_cli::messaging::message::normalize(
             &raw,
             &Scope {

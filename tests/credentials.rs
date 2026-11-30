@@ -49,7 +49,7 @@ fn cli_uninstall_uses_only_its_temporary_vault_key_and_signed_synthetic_installa
     let store = Store::new(temp.path().join("state"));
     let deadline = || Instant::now() + Duration::from_secs(5);
     let credentials = Cleanup(SystemCredentials::new(store.root()).unwrap());
-    let references = References::open(&store, &credentials.0, deadline()).unwrap();
+    let references = References::for_store(&store);
     let (bytes, release) = common::synthetic_release();
     qq_cli::napcat::install::installation::import(
         std::io::Cursor::new(bytes),

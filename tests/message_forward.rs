@@ -183,8 +183,7 @@ fn owned_forwarding_checks_all_sources_and_recovers_only_minimal_receipts() {
         other.endpoint = "http://127.0.0.1:1/".into();
         tx.registry.instances.push(other);
         tx.commit().unwrap();
-        let references =
-            References::open(&store, &creds.0, Instant::now() + Duration::from_secs(5)).unwrap();
+        let references = References::for_store(&store);
         let first = Locator {
             scope: Scope {
                 instance_id: "instance-example".into(),

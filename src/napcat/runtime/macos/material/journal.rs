@@ -40,7 +40,7 @@ pub(super) fn load(path: &Path, refs: &References) -> Result<Option<Record>> {
 }
 pub(super) fn save(
     tx: &Transaction<'_>,
-    lifecycle: &crate::storage::state::durable::Lock,
+    lifecycle: &crate::storage::state::Lock,
     refs: &References,
     path: &Path,
     record: &Record,

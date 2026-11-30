@@ -44,7 +44,7 @@ impl Fixture {
         let path = cache.join(format!("{digest}.dmg"));
         std::fs::rename(image, &path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let references = References::with_key(store.root().join("references"), [75; 32]);
+        let references = References::new(store.root().join("references"));
         let image =
             Image::inspect_expected(&path, bytes.len() as u64, &digest, deadline()).unwrap();
         let result = super::super::attach(

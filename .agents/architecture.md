@@ -21,9 +21,9 @@
 RFC-0010 采纳后的目标架构与当前 `v0.2.3` 代码存在阶段性差异，具体拆解任务见 [TODO.md](TODO.md)：
 
 - **纯 Rust 与 `unsafe` 边界**：目标形态为纯 Rust（无 `build.rs`、`cc` 与 C 适配文件），`Cargo.toml` 保持 `unsafe_code = "deny"`，仅在必要时于 `src/native/` 的极少数平台进程 FFI 边界按模块放行。*当前 `v0.2.3` 仍包含 4 个 macOS C 适配文件与 10 个 `unsafe` 放行模块（Phase 3–4 移除）。*
-- **无隐藏自工作进程**：目标形态下 `src/main.rs` 仅作为普通 CLI 入口，不拦截 `--internal-*` 自工作进程标志。*当前 `v0.2.3` 仍包含 7 个 `--internal-macos-*` 自工作进程模式及独立探针 `tests/probes/macos_assembly.rs`（Phase 2–3 移除）。*
-- **单栈 HTTP 传输**：目标形态统一使用 `reqwest`（本地回环、禁用代理/重定向/自动重试、随机 Bearer Token 鉴权），移除 `hyper`/`hyper-util`/`http-body-util`/`tokio` 及 `transport/owned_wire`。*当前 `v0.2.3` 仍双栈并存（Phase 4 统一）。*
-- **轻量状态与锁顺序**：目标形态使用单一 `registry.json` + `instances/<id>/` + 常规 `tempfile` 原子替换（允许 `/tmp` 等系统符号链接路径）；状态事务仅保护短磁盘读写，**网络调用、进程等待与长文件 I/O 绝不持有 `state.lock`**（`requests/ledger.rs` 已修复）。*当前代码仍使用 `storage/references.rs` 的 30 种 HMAC 前缀与 `storage/state/durable.rs`（Phase 2 简化状态层）。*
+- **无隐藏自工作进程**：目标形态下 `src/main.rs` 仅作为普通 CLI 入口，不拦截 `--internal-*` 自工作进程标志。*Phase 2 已移除 `--internal-macos-keychain-authorization-v1`；剩余 macOS 挂载/复制/签名自工作进程与 `tests/probes/macos_assembly.rs` 待 Phase 3 移除。*
+- **单栈 HTTP 传输**：目标形态统一使用 `reqwest`（本地回环、禁用代理/重定向/自动重试、随机 Bearer Token 鉴权），移除 `hyper`/`hyper-util`/`http-body-util`/`tokio` 及 `transport/owned_wire`。*当前代码仍双栈并存（Phase 4 统一）。*
+- **轻量状态与锁顺序**：使用 `registry.json` + 跨平台 `File::try_lock()` + `tempfile` 原子替换（`0600`/`0700`，允许 `/tmp` 等系统祖先路径符号链接）；已移除 `storage/state/durable/` 与 `storage/references.rs` 的 HMAC 签名；状态事务仅保护短磁盘读写，**网络调用、进程等待与长文件 I/O 绝不持有 `state.lock`**。*剩余 macOS 专用运行时子目录随 Phase 3 一起收敛为 `instances/<id>/`。*
 - **无正则源码门禁**：已移除 `scripts/check-architecture.ps1` 与 `scripts/check-contracts.ps1`，依赖边界交由 Rust 可见性与 `clippy` 维护。
 
 ## 核心调用顺序与不变量

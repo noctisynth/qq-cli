@@ -83,8 +83,8 @@ fn dispatch(cli: Cli) -> Result<Envelope> {
         return Ok(result);
     }
     let selected = match selection::resolve(&cli, &store, &registered, deadline)? {
-        selection::Resolution::Immediate(result) => return Ok(result),
-        selection::Resolution::Selected(selected) => selected,
+        selection::Resolution::Immediate(result) => return Ok(*result),
+        selection::Resolution::Selected(selected) => *selected,
     };
     let selection::Selection {
         instance,

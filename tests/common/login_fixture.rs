@@ -73,14 +73,13 @@ impl Fixture {
             keys: vec![
                 key.clone(),
                 key.replacen("runtime-api-", "runtime-bundle-", 1),
-                "reference-signing-key".into(),
             ],
             process: None,
         };
         let root = fixture.temp.path();
         let store = &fixture.store;
         let credentials = &fixture.credentials;
-        let refs = References::open(store, credentials, deadline()).unwrap();
+        let refs = References::for_store(store);
         let lease = Lease::dynamic(deadline()).unwrap();
         let ports = lease.ports();
         let plan = Plan {

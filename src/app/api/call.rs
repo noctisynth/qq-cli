@@ -608,8 +608,7 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
     }
     if let Some(file) = file {
         let field = file.field();
-        let references = references.ok_or_else(AppError::storage)?;
-        match file.retain(intent.as_ref(), store, &scope, references, deadline) {
+        match file.retain(intent.as_ref(), store, &scope, deadline) {
             Ok(paths) => payload[field] = paths,
             Err(mut error) => {
                 if let Some(intent) = intent {

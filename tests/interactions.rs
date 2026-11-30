@@ -182,12 +182,7 @@ fn managed_interactions_bind_sources_and_recover_write_results_without_repeating
             process_started: None,
         });
         tx.commit().unwrap();
-        let refs = References::open(
-            &store,
-            &credentials.0,
-            Instant::now() + Duration::from_secs(5),
-        )
-        .unwrap();
+        let refs = References::for_store(&store);
         let token = refs
             .issue(
                 "m1",

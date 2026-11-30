@@ -74,7 +74,7 @@ fn deadline() -> Instant {
 #[test]
 fn message_refs_keep_identity_without_body_and_expansion_uses_one_message_read() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [41; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let message = message::normalize(
         &raw(),
         &scope(),
@@ -95,10 +95,7 @@ fn message_refs_keep_identity_without_body_and_expansion_uses_one_message_read()
     let serialized = serde_json::to_string(&message.value).unwrap();
     assert!(!serialized.contains("invalid.example"));
     assert!(!serialized.contains("must not escape"));
-    for file in std::fs::read_dir(temp.path().join("refs")).unwrap() {
-        let contents = std::fs::read_to_string(file.unwrap().path()).unwrap();
-        assert!(!contents.contains("synthetic body"));
-    }
+    assert!(!temp.path().join("refs").exists());
     let backend = Fake {
         raw: raw(),
         reads: Cell::new(0),
@@ -150,7 +147,7 @@ fn message_refs_keep_identity_without_body_and_expansion_uses_one_message_read()
 #[test]
 fn stale_runs_reused_message_ids_and_mid_read_account_changes_fail_closed() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [42; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let initial = message::normalize(
         &raw(),
         &scope(),
@@ -219,7 +216,7 @@ fn stale_runs_reused_message_ids_and_mid_read_account_changes_fail_closed() {
 #[test]
 fn malformed_peers_timestamps_and_unbounded_expansion_are_rejected() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [43; 32]);
+    let refs = References::new(temp.path().join("refs"));
     for (key, value) in [
         ("group_id", json!("20002")),
         ("time", json!(1700000000000_u64)),
@@ -258,7 +255,7 @@ fn malformed_peers_timestamps_and_unbounded_expansion_are_rejected() {
 #[test]
 fn media_reference_is_revalidated_against_message_before_source_resolution() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [45; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let initial = message::normalize(
         &raw(),
         &scope(),
@@ -312,7 +309,7 @@ fn media_reference_is_revalidated_against_message_before_source_resolution() {
 #[test]
 fn media_metadata_never_exposes_url_queries_or_unsafe_display_names() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [46; 32]);
+    let refs = References::new(temp.path().join("refs"));
     for file in [
         "https://invalid.example/image?token=synthetic-secret",
         "image#synthetic-secret",
@@ -350,7 +347,7 @@ fn media_metadata_never_exposes_url_queries_or_unsafe_display_names() {
 fn media_sources_bind_element_positions_and_reject_changed_resources_or_legacy_ambiguity() {
     use qq_cli::messaging::message::MediaLocator;
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [92; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let mut original = raw();
     original["message"] = json!([
         {"type":"image","data":{"file":"same.jpg","file_size":"12","url":"https://multimedia.nt.qq.com.cn/download?appid=1407&fileid=first-resource&rkey=synthetic-private-key"}},
@@ -441,11 +438,8 @@ fn media_sources_bind_element_positions_and_reject_changed_resources_or_legacy_a
         }
         assert_eq!(backend.reads.get(), 1);
     }
-    for entry in std::fs::read_dir(temp.path().join("refs")).unwrap() {
-        let bytes = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        assert!(!bytes.contains("private-key"));
-        assert!(!bytes.contains("https://"));
-    }
+    assert!(!temp.path().join("refs").exists());
+    assert!(!token.contains("private-key") && !token.contains("https://"));
 }
 
 #[test]
@@ -498,7 +492,7 @@ fn media_download_uses_scoped_bytes_and_withholds_output_when_guards_fail() {
         "existing",
     ] {
         let temp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(temp.path().join("refs"), [92; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let mut raw = raw();
         raw["message"][1]["data"]["file_size"] = json!("3");
         if mode != "image" {
@@ -611,7 +605,7 @@ fn nested_forward_resources_expand_with_shared_cycle_depth_and_request_budgets()
         }
     }
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [44; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let instance = instance();
     for mode in ["nested", "inline", "cycle", "depth", "requests", "bytes"] {
@@ -675,7 +669,7 @@ fn nested_forward_resources_expand_with_shared_cycle_depth_and_request_budgets()
 #[test]
 fn slash_prefixed_group_file_uuid_is_an_explicit_opaque_id_not_a_path() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [86; 32]);
+    let refs = References::new(temp.path().join("refs"));
     for (id, explicit, kind, allowed) in [
         ("/12345678-1234-5678-9abc-123456789abc", true, "file", true),
         (

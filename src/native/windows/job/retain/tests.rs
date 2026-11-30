@@ -153,10 +153,8 @@ fn verified_descendant_keeps_readonly_job_after_original_loader_exits() {
         let worker = Pinned::reopen(&identity, deadline()).unwrap();
         if retain {
             let store = crate::storage::state::Store::new(root.join("original-state"));
-            let references = crate::storage::references::References::with_key(
-                store.root().join("references"),
-                [46; 32],
-            );
+            let references =
+                crate::storage::references::References::new(store.root().join("references"));
             let mut tx = store.transaction(deadline()).unwrap();
             tx.registry.instances.push(crate::storage::state::Instance {
                 id: "original-instance".into(),

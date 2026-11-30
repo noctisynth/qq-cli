@@ -1,5 +1,6 @@
 use qq_cli::messaging::attachments::{self, Kind};
 use qq_cli::storage::state::Store;
+use sha2::Digest;
 use std::time::{Duration, Instant};
 
 fn deadline() -> Instant {
@@ -29,14 +30,12 @@ fn snapshots_preserve_bytes_and_stable_fingerprints_across_staging_paths() {
     let prepared = second.path().to_owned();
     drop(second);
     assert!(!prepared.exists());
-    let refs =
-        qq_cli::storage::references::References::with_key(temp.path().join("refs"), [85; 32]);
     let scope = qq_cli::core::domain::Scope {
         instance_id: "instance-example".into(),
         account: "10001".into(),
     };
     let retained = first
-        .retain(&store, &refs, "attachment-intent", &scope, deadline())
+        .retain(&store, "attachment-intent", &scope, deadline())
         .unwrap();
     assert_eq!(
         std::fs::read(retained.path()).unwrap(),
@@ -52,7 +51,6 @@ fn snapshots_preserve_bytes_and_stable_fingerprints_across_staging_paths() {
     );
 }
 
-use sha2::Digest;
 #[test]
 fn invalid_attachment_inputs_fail_before_creating_staging_state() {
     let temp = tempfile::tempdir().unwrap();
@@ -87,125 +85,63 @@ fn invalid_attachment_inputs_fail_before_creating_staging_state() {
 #[test]
 fn retained_attachments_recover_from_disk_only_with_matching_request_scope_and_bytes() {
     use qq_cli::core::domain::Scope;
-    use qq_cli::storage::references::References;
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("fixture.bin");
     std::fs::write(&source, b"synthetic retained bytes").unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(temp.path().join("refs"), [86; 32]);
     let scope = Scope {
         instance_id: "instance-example".into(),
         account: "10001".into(),
     };
     let retained = attachments::prepare(&source, Kind::File, &store, deadline())
         .unwrap()
-        .retain(&store, &refs, "retained-request", &scope, deadline())
+        .retain(&store, "retained-request", &scope, deadline())
         .unwrap();
     let directory = retained.directory().to_owned();
     let fingerprint = retained.fingerprint().clone();
     drop(retained);
-    drop(refs);
-    let refs = References::with_key(temp.path().join("refs"), [86; 32]);
-    let restored = attachments::load(
-        &directory,
-        &store,
-        &refs,
-        "retained-request",
-        &scope,
-        deadline(),
-    )
-    .unwrap();
+    let restored =
+        attachments::load(&directory, &store, "retained-request", &scope, deadline()).unwrap();
     assert_eq!(restored.fingerprint(), &fingerprint);
     assert_eq!(
         std::fs::read(restored.path()).unwrap(),
         b"synthetic retained bytes"
     );
-    assert!(
-        attachments::load(
-            &directory,
-            &store,
-            &refs,
-            "another-request",
-            &scope,
-            deadline()
-        )
-        .is_err()
-    );
+    assert!(attachments::load(&directory, &store, "another-request", &scope, deadline()).is_err());
     let other = Scope {
         account: "10002".into(),
         ..scope.clone()
     };
-    assert!(
-        attachments::load(
-            &directory,
-            &store,
-            &refs,
-            "retained-request",
-            &other,
-            deadline()
-        )
-        .is_err()
-    );
+    assert!(attachments::load(&directory, &store, "retained-request", &other, deadline()).is_err());
     std::fs::write(restored.path(), b"synthetic modified bytes").unwrap();
-    assert!(
-        attachments::load(
-            &directory,
-            &store,
-            &refs,
-            "retained-request",
-            &scope,
-            deadline()
-        )
-        .is_err()
-    );
+    assert!(attachments::load(&directory, &store, "retained-request", &scope, deadline()).is_err());
 }
 
 #[test]
-fn unsigned_foreign_or_extra_attachment_files_are_never_adopted() {
+fn foreign_or_corrupt_attachment_files_are_never_adopted() {
     use qq_cli::core::domain::Scope;
-    use qq_cli::storage::references::References;
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("fixture.bin");
     std::fs::write(&source, b"synthetic bytes").unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(temp.path().join("refs"), [87; 32]);
     let scope = Scope {
         instance_id: "instance-example".into(),
         account: "10001".into(),
     };
     let retained = attachments::prepare(&source, Kind::Image, &store, deadline())
         .unwrap()
-        .retain(&store, &refs, "request", &scope, deadline())
+        .retain(&store, "request", &scope, deadline())
         .unwrap();
     std::fs::write(retained.directory().join("unowned.bin"), b"foreign").unwrap();
     assert!(
-        attachments::load(
-            retained.directory(),
-            &store,
-            &refs,
-            "request",
-            &scope,
-            deadline()
-        )
-        .is_err()
+        attachments::load(retained.directory(), &store, "request", &scope, deadline()).is_err()
     );
-    assert!(attachments::load(temp.path(), &store, &refs, "request", &scope, deadline()).is_err());
+    assert!(attachments::load(temp.path(), &store, "request", &scope, deadline()).is_err());
     std::fs::remove_file(retained.directory().join("unowned.bin")).unwrap();
     let marker = retained.directory().join(".qq-cli-attachment.json");
-    let mut pointer: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
-    pointer["reference"] = serde_json::json!("a1.invalid.invalid");
-    std::fs::write(&marker, serde_json::to_vec(&pointer).unwrap()).unwrap();
+    std::fs::write(&marker, b"{\"schemaVersion\":99}").unwrap();
     assert!(
-        attachments::load(
-            retained.directory(),
-            &store,
-            &refs,
-            "request",
-            &scope,
-            deadline()
-        )
-        .is_err()
+        attachments::load(retained.directory(), &store, "request", &scope, deadline()).is_err()
     );
     assert!(retained.path().exists());
 }

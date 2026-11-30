@@ -48,7 +48,7 @@ fn journal(store: &Store) -> std::path::PathBuf {
 fn pending_precedes_operation_and_cached_result_cannot_change_target() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [42; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut tx = store.transaction(deadline()).unwrap();
     setup(&mut tx);
     let job = Job::create(deadline()).unwrap();
@@ -82,21 +82,12 @@ fn pending_precedes_operation_and_cached_result_cannot_change_target() {
         .code,
         "RETENTION_CONFLICT"
     );
-    let wrong = References::with_key(store.root().join("references"), [43; 32]);
-    let before = std::fs::read(journal(&store)).unwrap();
-    assert!(
-        once_with(&tx, &wrong, binding(&job, &owner), deadline(), || panic!(
-            "no fallback"
-        ))
-        .is_err()
-    );
-    assert_eq!(std::fs::read(journal(&store)).unwrap(), before);
 }
 #[test]
 fn interrupted_final_write_becomes_unknown_without_repeating_operation() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [44; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut tx = store.transaction(deadline()).unwrap();
     setup(&mut tx);
     let job = Job::create(deadline()).unwrap();
@@ -134,7 +125,7 @@ fn interrupted_final_write_becomes_unknown_without_repeating_operation() {
 fn inactive_or_expired_requests_do_not_dispatch_and_failed_operation_is_not_retried() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [45; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut tx = store.transaction(deadline()).unwrap();
     setup(&mut tx);
     let job = Job::create(deadline()).unwrap();

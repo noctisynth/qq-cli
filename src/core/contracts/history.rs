@@ -54,7 +54,7 @@ pub enum HistoryPage {
         #[serde(flatten)]
         counts: Counts,
         #[serde(rename = "nextCursor")]
-        #[schemars(regex(pattern = "^h1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$"))]
+        #[schemars(regex(pattern = "^h1\\.[A-Za-z0-9_-]+$"))]
         next_cursor: String,
         #[serde(rename = "interruptionCode", skip_serializing_if = "Option::is_none")]
         #[schemars(with = "String")]

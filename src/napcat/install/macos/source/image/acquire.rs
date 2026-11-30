@@ -1,6 +1,6 @@
 //! Fixed-origin acquisition and bounded no-overwrite cache publication.
 use super::*;
-use crate::storage::state::{Store, durable::Lock, private_dir};
+use crate::storage::state::{Lock, Store, private_dir};
 use std::{
     io::{Read, Write},
     os::{fd::AsFd, macos::fs::MetadataExt as _},

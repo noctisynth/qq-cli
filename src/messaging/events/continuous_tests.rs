@@ -8,7 +8,7 @@ fn notice(time: u64) -> Vec<u8> {
 #[test]
 fn continuous_events_keep_deduplication_bounded_and_cross_total_frame_and_byte_caps() {
     let tmp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(tmp.path().join("refs"), [71; 32]);
+    let refs = References::new(tmp.path().join("refs"));
     let config = Config {
         response_bytes: 1024,
         ..Config::default()
@@ -49,7 +49,7 @@ fn continuous_events_keep_deduplication_bounded_and_cross_total_frame_and_byte_c
 #[test]
 fn continuous_events_still_enforce_single_record_and_frame_budgets() {
     let tmp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(tmp.path().join("refs"), [71; 32]);
+    let refs = References::new(tmp.path().join("refs"));
     let config = Config {
         response_bytes: 64,
         ..Config::default()

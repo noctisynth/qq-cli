@@ -96,11 +96,11 @@ impl Drop for Managed {
 impl Managed {
     pub fn attach(
         store: &Store,
-        credentials: &impl Credentials,
+        _credentials: &impl Credentials,
         instance_id: &str,
         test_name: &str,
     ) -> Self {
-        let refs = References::open(store, credentials, deadline()).unwrap();
+        let refs = References::for_store(store);
         let mut tx = store.transaction(deadline()).unwrap();
         let instance = tx
             .registry

@@ -71,7 +71,7 @@ pub(super) fn locked<C: Credentials, P: Probe>(
                     crate::napcat::runtime::default_start::select(
                         context.store,
                         context.references,
-                        context.release.version,
+                        &context.release.version,
                         deadline,
                     )?
             {

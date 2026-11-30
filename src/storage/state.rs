@@ -1,16 +1,11 @@
 use std::collections::BTreeMap;
-use std::fs;
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-use std::fs::{File, OpenOptions, TryLockError};
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-use std::{thread, time::Duration};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 use tempfile::NamedTempFile;
 
 use crate::core::domain::{decimal_id, request_key};
@@ -62,15 +57,74 @@ impl Default for Registry {
     }
 }
 
+pub(crate) struct Lock {
+    #[cfg_attr(
+        not(all(target_os = "macos", target_arch = "aarch64")),
+        allow(dead_code)
+    )]
+    file: File,
+}
+
+impl Lock {
+    pub(crate) fn acquire(
+        root: &Path,
+        name: &str,
+        deadline: Instant,
+        busy_code: &'static str,
+    ) -> Result<Self> {
+        private_dir(root)?;
+        let path = root.join(name);
+        reject_links(&path)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|_| AppError::storage())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        }
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { file }),
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(AppError::new(
+                        busy_code,
+                        "Local state is busy; no operation was attempted.",
+                        6,
+                    )
+                    .safe_to_retry());
+                }
+                Err(_) => return Err(AppError::storage()),
+            }
+        }
+    }
+
+    pub(crate) fn verify(&self) -> Result<()> {
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) fn identity(&self) -> Result<(u64, u64, u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = self.file.metadata().map_err(|_| AppError::storage())?;
+        Ok((meta.dev(), meta.ino(), 0, 0))
+    }
+}
+
 pub struct Store {
     root: PathBuf,
 }
+
 pub struct Transaction<'a> {
     store: &'a Store,
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    _lock: File,
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    lock: durable::Lock,
+    lock: Lock,
     pub registry: Registry,
 }
 
@@ -115,51 +169,13 @@ impl Store {
         Ok(registry)
     }
     pub fn transaction(&self, deadline: Instant) -> Result<Transaction<'_>> {
-        private_dir(&self.root)?;
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            let lock = durable::Lock::acquire(&self.root, "state.lock", deadline, "STATE_BUSY")?;
-            let registry = self.read()?;
-            lock.verify()?;
-            Ok(Transaction {
-                store: self,
-                registry,
-                lock,
-            })
-        }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            reject_links(&self.root.join("state.lock"))?;
-            let file = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(self.root.join("state.lock"))
-                .map_err(|_| AppError::storage())?;
-            loop {
-                match file.try_lock() {
-                    Ok(()) => break,
-                    Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
-                        thread::sleep(Duration::from_millis(10))
-                    }
-                    Err(TryLockError::WouldBlock) => {
-                        return Err(AppError::new(
-                            "STATE_BUSY",
-                            "Local state is busy; no operation was attempted.",
-                            6,
-                        )
-                        .safe_to_retry());
-                    }
-                    Err(_) => return Err(AppError::storage()),
-                }
-            }
-            Ok(Transaction {
-                registry: self.read()?,
-                store: self,
-                _lock: file,
-            })
-        }
+        let lock = Lock::acquire(&self.root, "state.lock", deadline, "STATE_BUSY")?;
+        let registry = self.read()?;
+        Ok(Transaction {
+            store: self,
+            lock,
+            registry,
+        })
     }
 }
 
@@ -168,11 +184,8 @@ impl Transaction<'_> {
     pub(crate) fn lock_identity(&self) -> Result<(u64, u64, u64, u64)> {
         self.lock.identity()
     }
-    /// Revalidate the held platform lock before effects or publishing their receipt.
     pub(crate) fn verify_lock(&self) -> Result<()> {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        self.lock.verify()?;
-        Ok(())
+        self.lock.verify()
     }
     pub(crate) fn store(&self) -> &Store {
         self.store
@@ -182,14 +195,7 @@ impl Transaction<'_> {
     }
     /// Commit without releasing the lock, for operations with a subsequent journal update.
     pub fn persist(&self) -> Result<()> {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            self.lock.publish_registry(&self.registry)
-        }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            atomic_json(&self.store.root.join("registry.json"), &self.registry)
-        }
+        atomic_json(&self.store.root.join("registry.json"), &self.registry)
     }
 }
 
@@ -236,50 +242,46 @@ pub fn select(registry: &Registry, requested: Option<&str>) -> Result<Instance> 
 }
 
 pub fn atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let parent = path.parent().ok_or_else(AppError::storage)?;
+    reject_links(path)?;
+    let mut temporary = NamedTempFile::new_in(parent).map_err(|_| AppError::storage())?;
+    serde_json::to_writer(&mut temporary, value).map_err(|_| AppError::storage())?;
+    temporary
+        .write_all(b"\n")
+        .map_err(|_| AppError::storage())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|_| AppError::storage())?;
+    #[cfg(unix)]
     {
-        durable::atomic_json(path, value)
-    }
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    {
-        let parent = path.parent().ok_or_else(AppError::storage)?;
-        reject_links(path)?;
-        let mut temporary = NamedTempFile::new_in(parent).map_err(|_| AppError::storage())?;
-        serde_json::to_writer(&mut temporary, value).map_err(|_| AppError::storage())?;
-        temporary
-            .write_all(b"\n")
-            .map_err(|_| AppError::storage())?;
+        use std::os::unix::fs::PermissionsExt;
         temporary
             .as_file()
-            .sync_all()
+            .set_permissions(fs::Permissions::from_mode(0o600))
             .map_err(|_| AppError::storage())?;
-        temporary.persist(path).map_err(|_| AppError::storage())?;
-        Ok(())
     }
+    temporary.persist(path).map_err(|_| AppError::storage())?;
+    Ok(())
 }
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "state/durable.rs"]
-pub(crate) mod durable;
-
+/// Reject a leaf path that is itself a symbolic link or Windows reparse point.
+/// Ancestor system aliases such as macOS `/tmp -> /private/tmp` are allowed.
 pub fn reject_links(path: &Path) -> Result<()> {
-    let absolute = std::path::absolute(path).map_err(|_| AppError::storage())?;
-    for parent in absolute.ancestors() {
-        if let Ok(metadata) = fs::symlink_metadata(parent) {
-            #[cfg(windows)]
-            let linked = {
-                use std::os::windows::fs::MetadataExt;
-                metadata.file_attributes() & 0x400 != 0
-            };
-            #[cfg(not(windows))]
-            let linked = metadata.file_type().is_symlink();
-            if linked {
-                return Err(AppError::new(
-                    "UNSAFE_PATH",
-                    "Symbolic links or reparse points are not allowed in private state.",
-                    6,
-                ));
-            }
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        #[cfg(windows)]
+        let linked = {
+            use std::os::windows::fs::MetadataExt;
+            metadata.file_attributes() & 0x400 != 0
+        };
+        #[cfg(not(windows))]
+        let linked = metadata.file_type().is_symlink();
+        if linked {
+            return Err(AppError::new(
+                "UNSAFE_PATH",
+                "Symbolic links or reparse points are not allowed in private state.",
+                6,
+            ));
         }
     }
     Ok(())
@@ -287,67 +289,50 @@ pub fn reject_links(path: &Path) -> Result<()> {
 
 pub fn private_dir(path: &Path) -> Result<()> {
     reject_links(path)?;
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        durable::private_dir(path)
+    if path.exists() {
+        return Ok(());
     }
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    {
-        if path.exists() {
-            return Ok(());
-        }
-        fs::create_dir_all(path).map_err(|_| AppError::storage())?;
-        restrict_private(path)
-    }
+    fs::create_dir_all(path).map_err(|_| AppError::storage())?;
+    restrict_private(path)
 }
 
-/// Restrict a newly owned file or directory; never apply this to a user parent directory.
+/// Apply owner-only Unix permissions (`0700` dir / `0600` file) to a newly created path.
+/// On Windows, user profile directories already inherit user-private ACLs.
 pub fn restrict_private(path: &Path) -> Result<()> {
     reject_links(path)?;
-    let directory = path.metadata().map_err(|_| AppError::storage())?.is_dir();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let directory = path.metadata().map_err(|_| AppError::storage())?.is_dir();
         fs::set_permissions(
             path,
             fs::Permissions::from_mode(if directory { 0o700 } else { 0o600 }),
         )
         .map_err(|_| AppError::storage())?;
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        use std::process::Command;
-        let system = std::env::var_os("SystemRoot").ok_or_else(AppError::storage)?;
-        let bin = PathBuf::from(system).join("System32");
-        let user = Command::new(bin.join("whoami.exe"))
-            .args(["/user", "/fo", "csv", "/nh"])
-            .creation_flags(0x08000000)
-            .output()
-            .map_err(|_| AppError::storage())?;
-        if !user.status.success() {
-            return Err(AppError::storage());
-        }
-        let text = String::from_utf8(user.stdout).map_err(|_| AppError::storage())?;
-        let sid = text
-            .split('"')
-            .find(|part| {
-                part.starts_with("S-1-")
-                    && part
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || matches!(b, b'S' | b'-'))
-            })
-            .ok_or_else(AppError::storage)?;
-        let grant = format!("*{sid}:{}", if directory { "(OI)(CI)F" } else { "F" });
-        let result = Command::new(bin.join("icacls.exe"))
-            .arg(path)
-            .args(["/inheritance:r", "/grant:r", &grant])
-            .creation_flags(0x08000000)
-            .output()
-            .map_err(|_| AppError::storage())?;
-        if !result.status.success() {
-            return Err(AppError::storage());
-        }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn ancestor_symlinks_are_allowed_while_leaf_symlinks_are_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        let real_parent = temp.path().join("real");
+        fs::create_dir(&real_parent).unwrap();
+        let alias_parent = temp.path().join("alias");
+        std::os::unix::fs::symlink(&real_parent, &alias_parent).unwrap();
+        let store = Store::new(alias_parent.join("state"));
+        let tx = store
+            .transaction(Instant::now() + Duration::from_secs(5))
+            .unwrap();
+        tx.commit().unwrap();
+        assert!(store.root().join("registry.json").is_file());
+        let linked_leaf = alias_parent.join("linked-leaf.json");
+        std::os::unix::fs::symlink(store.root().join("registry.json"), &linked_leaf).unwrap();
+        assert_eq!(reject_links(&linked_leaf).unwrap_err().code, "UNSAFE_PATH");
     }
-    reject_links(path)
 }

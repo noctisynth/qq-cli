@@ -10,7 +10,7 @@ use crate::{
     },
     storage::{
         credentials::Credentials,
-        state::{Installation, Instance, Transaction, durable::Lock},
+        state::{Installation, Instance, Lock, Transaction},
     },
 };
 use std::time::Instant;

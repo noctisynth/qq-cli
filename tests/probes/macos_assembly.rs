@@ -106,7 +106,7 @@ fn synthetic(base: &Path) {
         [BundleRole::new(Path::new(""), "org.qq-cli.synthetic", "Main", Policy::Main).unwrap()];
     for fail in [false, true] {
         let store = Store::new(base.join(if fail { "failed" } else { "completed" }));
-        let refs = References::with_key(store.root().join("references"), [17; 32]);
+        let refs = References::new(store.root().join("references"));
         let framework = base.join("framework");
         let installation = Installation {
             id: "install".into(),
@@ -218,7 +218,7 @@ fn original(base: &Path, app: &Path, archive: &Path) {
     let source = Source::inspect(app, deadline).unwrap();
     println!("fixed original source authenticated");
     let store = Store::new(base.join("state"));
-    let refs = References::with_key(store.root().join("references"), [19; 32]);
+    let refs = References::new(store.root().join("references"));
     installation::import(
         File::open(archive).unwrap(),
         &catalog::lookup("4.18.41").unwrap(),
@@ -330,7 +330,7 @@ fn supervised_mount(base: &Path, input: &Path, release: bool, durable: bool) {
     use qq_cli::storage::{references::References, state::Store};
     let deadline = Instant::now() + Duration::from_secs(300);
     let store = Store::new(base.join("state"));
-    let references = References::with_key(store.root().join("references"), [74; 32]);
+    let references = References::new(store.root().join("references"));
     let image = acquire::acquire(&store, Some(input), deadline).unwrap();
     let Status::Ready(ready) =
         attach::attach(&store, &references, "probe-mount", image, deadline).unwrap()
@@ -480,7 +480,7 @@ fn startup_preparation(base: &Path, image: &Path, archive: &Path, version: &str)
     use qq_cli::napcat::{install::macos::source::image::acquire, runtime::macos::start};
     let deadline = Instant::now() + Duration::from_secs(1200);
     let store = Store::new(base.join("state"));
-    let refs = References::with_key(store.root().join("references"), [19; 32]);
+    let refs = References::new(store.root().join("references"));
     installation::import(
         File::open(archive).unwrap(),
         &qq_cli::napcat::runtime::macos::release::lookup(version).unwrap(),

@@ -82,7 +82,6 @@ fn managed_emoji_imports_use_only_owned_snapshots_and_never_replay_after_accepta
 {
     use qq_cli::storage::{
         credentials::{Credentials, SystemCredentials},
-        references::References,
         state::{Installation, Instance, Store},
     };
     use std::time::{Duration, Instant};
@@ -143,17 +142,11 @@ fn managed_emoji_imports_use_only_owned_snapshots_and_never_replay_after_accepta
                         );
                         assert_eq!(payload["is_mark_face"], mode == "advanced");
                         assert_eq!(payload["is_origin"], mode != "advanced");
-                        let pointer: Value = serde_json::from_slice(
+                        let owned: Value = serde_json::from_slice(
                             &std::fs::read(path.parent().unwrap().join(".qq-cli-attachment.json"))
                                 .unwrap(),
                         )
                         .unwrap();
-                        let creds = SystemCredentials::new(&server_root).unwrap();
-                        let refs =
-                            References::existing(&Store::new(server_root.clone()), &creds).unwrap();
-                        let owned: Value = refs
-                            .get("a1", pointer["reference"].as_str().unwrap())
-                            .unwrap();
                         assert_eq!(owned["persistent"], true);
                         assert_eq!(
                             qq_cli::requests::ledger::get(

@@ -202,10 +202,10 @@ pub(super) fn execute<B: Backend>(
         None
     };
     let retained = match if let Some(intent) = &intent {
-        snapshot.retain_for_intent(intent, refs, deadline)
+        snapshot.retain_for_intent(intent, deadline)
     } else {
         let id = ephemeral.as_deref().ok_or_else(AppError::storage)?;
-        snapshot.retain(store, refs, id, &scope, deadline)
+        snapshot.retain(store, id, &scope, deadline)
     } {
         Ok(file) => file,
         Err(mut error) => {

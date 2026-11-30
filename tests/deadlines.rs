@@ -110,7 +110,7 @@ fn expired_shared_deadlines_prevent_next_stage_reads_and_output_creation() {
         }
     }
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("absent-references"), [91; 32]);
+    let refs = References::new(temp.path().join("absent-references"));
     let backend = NoCalls(Cell::new(0));
     let config = Config::default();
     let instance = Instance {

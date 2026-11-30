@@ -1,9 +1,10 @@
-use crate::core::error::{AppError, Result};
+use std::path::Path;
+#[cfg(not(windows))]
+use std::path::PathBuf;
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-mod macos;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub use macos::authorization::worker_entry as keychain_authorization_worker;
+#[cfg(not(unix))]
+use crate::core::error::AppError;
+use crate::core::error::Result;
 
 pub trait Credentials {
     fn get(&self, key: &str) -> Result<String>;
@@ -12,89 +13,178 @@ pub trait Credentials {
 }
 
 pub struct SystemCredentials {
-    service: String,
+    #[cfg(unix)]
+    root: PathBuf,
     #[cfg(windows)]
-    legacy_service: Option<String>,
+    service: String,
+    #[cfg(not(any(unix, windows)))]
+    _root: PathBuf,
 }
 
 impl SystemCredentials {
-    pub fn new(state_root: &std::path::Path) -> Result<Self> {
-        use sha2::{Digest, Sha256};
+    pub fn new(state_root: &Path) -> Result<Self> {
         crate::storage::state::reject_links(state_root)?;
-        let absolute = std::path::absolute(state_root).map_err(|_| AppError::storage())?;
-        let mut ancestor = absolute.as_path();
-        let mut missing = Vec::new();
-        while !ancestor.try_exists().map_err(|_| AppError::storage())? {
-            missing.push(
-                ancestor
-                    .file_name()
-                    .ok_or_else(AppError::storage)?
-                    .to_owned(),
-            );
-            ancestor = ancestor.parent().ok_or_else(AppError::storage)?;
+        #[cfg(unix)]
+        {
+            Ok(Self {
+                root: state_root.to_path_buf(),
+            })
         }
-        let mut canonical = ancestor.canonicalize().map_err(|_| AppError::storage())?;
-        for part in missing.into_iter().rev() {
-            canonical.push(part);
+        #[cfg(windows)]
+        {
+            use sha2::{Digest, Sha256};
+            let absolute = std::path::absolute(state_root).map_err(|_| AppError::storage())?;
+            let mut ancestor = absolute.as_path();
+            let mut missing = Vec::new();
+            while !ancestor.try_exists().map_err(|_| AppError::storage())? {
+                missing.push(
+                    ancestor
+                        .file_name()
+                        .ok_or_else(AppError::storage)?
+                        .to_owned(),
+                );
+                ancestor = ancestor.parent().ok_or_else(AppError::storage)?;
+            }
+            let mut canonical = ancestor.canonicalize().map_err(|_| AppError::storage())?;
+            for part in missing.into_iter().rev() {
+                canonical.push(part);
+            }
+            let identity = canonical
+                .to_str()
+                .ok_or_else(AppError::storage)?
+                .to_lowercase();
+            let digest = Sha256::digest(identity.as_bytes());
+            Ok(Self {
+                service: format!("qq-cli-{:x}", digest),
+            })
         }
-        let identity = canonical.to_str().ok_or_else(AppError::storage)?;
-        #[cfg(windows)]
-        let identity = identity.to_lowercase();
-        let digest = Sha256::digest(identity.as_bytes());
-        // Packaged Windows hosts may redirect a newly created leaf even though
-        // its existing parent still resolves to the original directory. Earlier
-        // releases provisioned keys before creating that leaf.
-        #[cfg(windows)]
-        let legacy_service =
-            absolute
-                .parent()
-                .zip(absolute.file_name())
-                .and_then(|(parent, leaf)| {
-                    let mut original = parent.canonicalize().ok()?;
-                    original.push(leaf);
-                    let original = original.to_str()?;
-                    #[cfg(windows)]
-                    let original = original.to_lowercase();
-                    let legacy = format!("qq-cli-{:x}", Sha256::digest(original.as_bytes()));
-                    (legacy != format!("qq-cli-{:x}", digest)).then_some(legacy)
-                });
-        Ok(Self {
-            service: format!("qq-cli-{:x}", digest),
-            #[cfg(windows)]
-            legacy_service,
-        })
+        #[cfg(not(any(unix, windows)))]
+        {
+            Ok(Self {
+                _root: state_root.to_path_buf(),
+            })
+        }
     }
 }
 
-#[cfg(windows)]
-impl SystemCredentials {
-    /// Select the original authority for the entire credential set. Never merge
-    /// two independent signers or copy/replace their secrets.
-    fn selected_service(&self) -> Result<&str> {
-        let Some(legacy) = self.legacy_service.as_deref() else {
-            return Ok(&self.service);
-        };
-        let signing_key = |service: &str| -> Result<Option<String>> {
-            match keyring::Entry::new(service, "reference-signing-key")
-                .and_then(|e| e.get_password())
-            {
-                Ok(key) => Ok(Some(key)),
-                Err(keyring::Error::NoEntry) => Ok(None),
+#[cfg(unix)]
+mod unix_file {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use serde::{Deserialize, Serialize};
+
+    use super::{Credentials, SystemCredentials};
+    use crate::core::error::{AppError, Result};
+    use crate::storage::config::read_json;
+    use crate::storage::state::{Lock, atomic_json, private_dir, reject_links};
+
+    const FILE_NAME: &str = "credentials.json";
+    const LOCK_NAME: &str = "credentials.lock";
+    const MAX_BYTES: usize = 1024 * 1024;
+    const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct Vault {
+        schema_version: u8,
+        entries: BTreeMap<String, String>,
+    }
+
+    impl Vault {
+        fn empty() -> Self {
+            Self {
+                schema_version: 1,
+                entries: BTreeMap::new(),
+            }
+        }
+    }
+
+    fn validate_key(key: &str) -> Result<()> {
+        if key.is_empty() || key.len() > 256 || key.chars().any(char::is_control) {
+            return Err(AppError::invalid());
+        }
+        Ok(())
+    }
+
+    impl SystemCredentials {
+        fn file_path(&self) -> PathBuf {
+            self.root.join(FILE_NAME)
+        }
+        fn read_vault(&self) -> Result<Option<Vault>> {
+            let path = self.file_path();
+            reject_links(&path)?;
+            match read_json::<Vault>(&path, MAX_BYTES) {
+                Ok(vault) if vault.schema_version == 1 => Ok(Some(vault)),
+                Ok(_) => Err(AppError::storage()),
+                Err(error) if error.code == "FILE_NOT_FOUND" => Ok(None),
                 Err(_) => Err(AppError::new(
                     "CREDENTIAL_UNAVAILABLE",
-                    "Private signing authority is unavailable.",
+                    "Private credential file is unreadable or corrupted.",
                     4,
                 )),
             }
-        };
-        match (signing_key(&self.service)?, signing_key(legacy)?) {
-            (Some(current), Some(original)) if current != original => Err(AppError::new(
-                "CREDENTIAL_NAMESPACE_CONFLICT",
-                "Resolved and original state locations have different signing authorities; neither was modified.",
-                4,
-            )),
-            (None, Some(_)) => Ok(legacy),
-            _ => Ok(&self.service),
+        }
+    }
+
+    impl Credentials for SystemCredentials {
+        fn get(&self, key: &str) -> Result<String> {
+            validate_key(key)?;
+            let Some(vault) = self.read_vault()? else {
+                return Err(AppError::new(
+                    "CREDENTIAL_NOT_FOUND",
+                    "Private credentials have not been provisioned.",
+                    4,
+                ));
+            };
+            vault.entries.get(key).cloned().ok_or_else(|| {
+                AppError::new(
+                    "CREDENTIAL_NOT_FOUND",
+                    "Private credentials have not been provisioned.",
+                    4,
+                )
+            })
+        }
+
+        fn set(&self, key: &str, value: &str) -> Result<()> {
+            validate_key(key)?;
+            private_dir(&self.root)?;
+            let _lock = Lock::acquire(
+                &self.root,
+                LOCK_NAME,
+                Instant::now() + LOCK_TIMEOUT,
+                "CREDENTIAL_STORAGE",
+            )?;
+            let mut vault = self.read_vault()?.unwrap_or_else(Vault::empty);
+            vault.entries.insert(key.to_owned(), value.to_owned());
+            atomic_json(&self.file_path(), &vault).map_err(|_| {
+                AppError::new(
+                    "CREDENTIAL_STORAGE",
+                    "Credentials could not be saved to private storage.",
+                    6,
+                )
+            })
+        }
+
+        fn delete(&self, key: &str) -> Result<()> {
+            validate_key(key)?;
+            if !self.file_path().exists() {
+                return Ok(());
+            }
+            let _lock = Lock::acquire(
+                &self.root,
+                LOCK_NAME,
+                Instant::now() + LOCK_TIMEOUT,
+                "CREDENTIAL_STORAGE",
+            )?;
+            let Some(mut vault) = self.read_vault()? else {
+                return Ok(());
+            };
+            if vault.entries.remove(key).is_some() {
+                atomic_json(&self.file_path(), &vault)?;
+            }
+            Ok(())
         }
     }
 }
@@ -103,7 +193,7 @@ impl SystemCredentials {
 impl Credentials for SystemCredentials {
     fn get(&self, key: &str) -> Result<String> {
         let _access = crate::native::credential_lock::acquire()?;
-        keyring::Entry::new(self.selected_service()?, key)
+        keyring::Entry::new(&self.service, key)
             .and_then(|entry| entry.get_password())
             .map_err(|error| match error {
                 keyring::Error::NoEntry => AppError::new(
@@ -120,7 +210,7 @@ impl Credentials for SystemCredentials {
     }
     fn set(&self, key: &str, value: &str) -> Result<()> {
         let _access = crate::native::credential_lock::acquire()?;
-        keyring::Entry::new(self.selected_service()?, key)
+        keyring::Entry::new(&self.service, key)
             .and_then(|entry| entry.set_password(value))
             .map_err(|_| {
                 AppError::new(
@@ -132,8 +222,7 @@ impl Credentials for SystemCredentials {
     }
     fn delete(&self, key: &str) -> Result<()> {
         let _access = crate::native::credential_lock::acquire()?;
-        let entry =
-            keyring::Entry::new(self.selected_service()?, key).map_err(|_| AppError::storage())?;
+        let entry = keyring::Entry::new(&self.service, key).map_err(|_| AppError::storage())?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(AppError::storage()),
@@ -141,13 +230,12 @@ impl Credentials for SystemCredentials {
     }
 }
 
-#[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+#[cfg(not(any(unix, windows)))]
 impl Credentials for SystemCredentials {
     fn get(&self, _key: &str) -> Result<String> {
-        let _ = &self.service;
         Err(AppError::new(
             "PLATFORM_UNSUPPORTED",
-            "Protected credential storage requires Windows or Apple Silicon macOS.",
+            "Protected credential storage is unsupported on this platform.",
             4,
         ))
     }
@@ -161,101 +249,45 @@ impl Credentials for SystemCredentials {
 
 #[cfg(test)]
 mod tests {
-    use super::SystemCredentials;
-    #[cfg(windows)]
+    use super::{Credentials, SystemCredentials};
+
+    #[cfg(unix)]
     #[test]
-    fn redirected_namespace_reuses_original_authority_and_rejects_independent_signers() {
-        use super::Credentials;
+    fn unix_private_file_credentials_roundtrip_permissions_and_isolation() {
+        use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        let primary = SystemCredentials::new(&temp.path().join("primary")).unwrap();
-        let original = SystemCredentials::new(&temp.path().join("original")).unwrap();
-        struct Cleanup<'a>(&'a SystemCredentials);
-        impl Drop for Cleanup<'_> {
-            fn drop(&mut self) {
-                let _ = self.0.delete("synthetic-api");
-                let _ = self.0.delete("reference-signing-key");
-            }
-        }
-        let _cleanup_primary = Cleanup(&primary);
-        let _cleanup_original = Cleanup(&original);
-        original
-            .set("reference-signing-key", "synthetic-original-authority")
-            .unwrap();
-        original
-            .set("synthetic-api", "synthetic-original-api")
-            .unwrap();
-        let redirected = SystemCredentials {
-            service: primary.service.clone(),
-            legacy_service: Some(original.service.clone()),
-        };
+        let first_dir = temp.path().join("first");
+        let second_dir = temp.path().join("second");
+        let first = SystemCredentials::new(&first_dir).unwrap();
+        let second = SystemCredentials::new(&second_dir).unwrap();
+        assert!(!first_dir.exists());
         assert_eq!(
-            redirected.get("synthetic-api").unwrap(),
-            "synthetic-original-api"
-        );
-        redirected
-            .set("synthetic-api", "synthetic-updated-api")
-            .unwrap();
-        assert_eq!(
-            original.get("synthetic-api").unwrap(),
-            "synthetic-updated-api"
-        );
-        assert_eq!(
-            primary.get("synthetic-api").unwrap_err().code,
+            first.get("synthetic-key").unwrap_err().code,
             "CREDENTIAL_NOT_FOUND"
         );
-        primary
-            .set("reference-signing-key", "synthetic-other-authority")
-            .unwrap();
-        assert_eq!(
-            redirected.get("synthetic-api").unwrap_err().code,
-            "CREDENTIAL_NAMESPACE_CONFLICT"
-        );
-        assert_eq!(
-            redirected
-                .set("synthetic-api", "must-not-write")
-                .unwrap_err()
-                .code,
-            "CREDENTIAL_NAMESPACE_CONFLICT"
-        );
-        assert_eq!(
-            redirected.delete("synthetic-api").unwrap_err().code,
-            "CREDENTIAL_NAMESPACE_CONFLICT"
-        );
-        assert_eq!(
-            original.get("synthetic-api").unwrap(),
-            "synthetic-updated-api"
-        );
-    }
-    #[test]
-    fn vault_namespaces_use_the_resolved_state_location_not_relative_spelling() {
-        let temp = tempfile::tempdir().unwrap();
-        let first = temp.path().join("first");
-        let second = temp.path().join("second");
-        let missing = SystemCredentials::new(&first).unwrap().service;
-        std::fs::create_dir(&first).unwrap();
-        std::fs::create_dir(&second).unwrap();
-        assert_eq!(missing, SystemCredentials::new(&first).unwrap().service);
-        assert_eq!(
-            missing,
-            SystemCredentials::new(&first.join(".")).unwrap().service
-        );
-        assert_ne!(missing, SystemCredentials::new(&second).unwrap().service);
-        assert_eq!(
-            SystemCredentials::new(std::path::Path::new("."))
-                .unwrap()
-                .service,
-            SystemCredentials::new(&std::env::current_dir().unwrap())
-                .unwrap()
-                .service
-        );
-        #[cfg(windows)]
-        assert_eq!(
-            missing,
-            SystemCredentials::new(std::path::Path::new(
-                &first.to_str().unwrap().to_uppercase()
-            ))
+        assert!(!first_dir.exists());
+        first.set("synthetic-key", "synthetic-value-one").unwrap();
+        assert_eq!(first.get("synthetic-key").unwrap(), "synthetic-value-one");
+        let mode = std::fs::metadata(first_dir.join("credentials.json"))
             .unwrap()
-            .service
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(
+            second.get("synthetic-key").unwrap_err().code,
+            "CREDENTIAL_NOT_FOUND"
         );
+        first.set("synthetic-key", "synthetic-value-two").unwrap();
+        assert_eq!(first.get("synthetic-key").unwrap(), "synthetic-value-two");
+        first.delete("synthetic-key").unwrap();
+        first.delete("synthetic-key").unwrap();
+        assert_eq!(
+            first.get("synthetic-key").unwrap_err().code,
+            "CREDENTIAL_NOT_FOUND"
+        );
+        for key in ["", "bad\nkey", "bad\0key", &"a".repeat(257)] {
+            assert!(first.set(key, "value").is_err());
+        }
     }
 }

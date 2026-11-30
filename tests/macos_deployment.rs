@@ -47,7 +47,7 @@ fn setup() -> (tempfile::TempDir, Store, References, Target) {
         process_started: None,
     });
     transaction.commit().unwrap();
-    let references = References::with_key(store.root().join("references"), [17; 32]);
+    let references = References::new(store.root().join("references"));
     let target = Target {
         instance_id: "instance".into(),
         run_id: "run".into(),
@@ -239,8 +239,6 @@ fn completed_signed_copy_is_authenticated_rechecked_and_never_reexecuted() {
     let mut changed = target.clone();
     changed.input_hash = "c".repeat(64);
     assert!(deploy::recover(&store, &refs, &changed, deadline()).is_err());
-    let wrong = References::with_key(store.root().join("references"), [99; 32]);
-    assert!(deploy::recover(&store, &wrong, &target, deadline()).is_err());
     std::fs::write(
         root(&store, &target).join("Contents/Resources/data"),
         b"changed",
@@ -267,7 +265,7 @@ fn deployment_child_fixture() {
         return;
     };
     let store = Store::new(std::env::var_os("QQ_CLI_DEPLOY_STORE").unwrap().into());
-    let refs = References::with_key(store.root().join("references"), [17; 32]);
+    let refs = References::new(store.root().join("references"));
     let target = Target {
         instance_id: "instance".into(),
         run_id: "run".into(),

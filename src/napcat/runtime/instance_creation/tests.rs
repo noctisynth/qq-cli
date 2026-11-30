@@ -36,7 +36,7 @@ fn deadline() -> Instant {
 }
 fn setup(root: &Path) -> (Store, References, Release, Vec<Witness>, Original, Inputs) {
     let store = Store::new(root.join("state"));
-    let refs = References::with_key(store.root().join("references"), [65; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut release = crate::napcat::install::catalog::lookup("v4.18.38").unwrap();
     release.authorization_evidence = Some("original reservation fixture");
     let probe = Original(Application {

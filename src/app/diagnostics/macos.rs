@@ -68,8 +68,7 @@ fn assess(store: &Store, version: &str) -> Result<Compatibility> {
     if !compatibility::has_evidence(store)? {
         return compatibility::assessment_for(store, None, version);
     }
-    let credentials = SystemCredentials::new(store.root())?;
-    let refs = References::existing(store, &credentials)?;
+    let refs = References::for_store(store);
     compatibility::assessment_for(store, Some(&refs), version)
 }
 
@@ -90,8 +89,7 @@ fn deployment(
         .iter()
         .find(|v| v.id == instance.installation_id)
         .ok_or_else(crate::core::error::AppError::storage)?;
-    let credentials = SystemCredentials::new(store.root())?;
-    let refs = References::existing(store, &credentials)?;
+    let refs = References::for_store(store);
     crate::napcat::install::installation::verify(store, installation, &refs, deadline)?;
     match deploy::completed_target(store, &refs, instance, deadline)? {
         Some(_) => Ok((PreparationState::Prepared, "QQ_DEPLOYMENT_VERIFIED")),

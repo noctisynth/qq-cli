@@ -7,7 +7,7 @@ fn end() -> Instant {
 pub(super) fn fixture() -> (tempfile::TempDir, Store, References, Instance, Target) {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [17; 32]);
+    let refs = References::new(store.root().join("references"));
     let instance = Instance {
         id: "test-instance".into(),
         installation_id: "test-installation".into(),
@@ -127,15 +127,10 @@ fn unsigned_stopping_or_unproven_running_instance_is_not_cancelled() {
 }
 
 #[test]
-fn changed_installation_or_wrong_signer_cannot_reuse_completion() {
+fn changed_installation_cannot_reuse_completion() {
     let (_temp, store, refs, instance, _) = fixture();
     execute(&store, &refs, &instance, end()).unwrap();
     let stopped = store.read().unwrap().instances.remove(0);
-    let other = References::with_key(store.root().join("references"), [18; 32]);
-    assert_eq!(
-        execute(&store, &other, &stopped, end()).err().unwrap().code,
-        "REFERENCE_INVALID"
-    );
     let mut tx = store.transaction(end()).unwrap();
     tx.registry.installations[0].digest = "b".repeat(64);
     tx.commit().unwrap();

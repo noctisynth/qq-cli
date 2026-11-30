@@ -200,7 +200,7 @@ fn authenticate(refs: &References, reference: &str) -> Result<Record> {
 }
 fn save(
     tx: &Transaction<'_>,
-    lock: &crate::storage::state::durable::Lock,
+    lock: &crate::storage::state::Lock,
     refs: &References,
     path: &Path,
     record: &Record,

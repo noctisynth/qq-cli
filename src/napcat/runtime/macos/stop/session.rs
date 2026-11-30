@@ -14,7 +14,7 @@ use crate::{
     native::process::{self, ExecutableSet},
     storage::{
         references::References,
-        state::{Installation, Instance, Store, Transaction, durable::Lock},
+        state::{Installation, Instance, Lock, Store, Transaction},
     },
 };
 use std::time::Instant;

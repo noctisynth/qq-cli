@@ -10,7 +10,7 @@ fn end() -> Instant {
 fn fixture() -> (tempfile::TempDir, Store, References, Instance, Installation) {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [73; 32]);
+    let refs = References::new(store.root().join("references"));
     let source = Instance {
         id: "original-instance".into(),
         run_id: "original-run".into(),

@@ -10,7 +10,7 @@ use clap::Parser;
 fn source_guard_is_inside_fresh_intent_and_raw_keys_cannot_discard_binding() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let references = References::with_key(store.root().join("references"), [7; 32]);
+    let references = References::new(store.root().join("references"));
     let backend = Fake {
         calls: Cell::new(0),
         writes: Cell::new(0),
@@ -125,7 +125,7 @@ fn source_guard_is_inside_fresh_intent_and_raw_keys_cannot_discard_binding() {
 fn raw_message_sources_need_read_permission_and_cannot_hide_behind_the_recipient() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let references = References::with_key(store.root().join("references"), [7; 32]);
+    let references = References::new(store.root().join("references"));
     let backend = Fake {
         calls: Cell::new(0),
         writes: Cell::new(0),
@@ -189,7 +189,7 @@ fn raw_message_sources_need_read_permission_and_cannot_hide_behind_the_recipient
 fn abandoned_pending_and_oversized_results_remain_unknown_without_replay() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [7; 32]);
+    let refs = References::new(store.root().join("references"));
     let backend = Fake {
         calls: Cell::new(0),
         writes: Cell::new(0),
@@ -329,7 +329,7 @@ fn deadline() -> Instant {
 fn keyed_unknown_api_requests_are_once_only_and_never_store_inputs_or_results() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [7; 32]);
+    let refs = References::new(store.root().join("references"));
     let backend = Fake {
         calls: Cell::new(0),
         writes: Cell::new(0),
@@ -433,7 +433,7 @@ fn unknown_failures_and_identity_changes_never_replay_but_explicit_rejections_ar
     ] {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
-        let refs = References::with_key(store.root().join("references"), [7; 32]);
+        let refs = References::new(store.root().join("references"));
         let backend = Fake {
             calls: Cell::new(0),
             writes: Cell::new(0),
@@ -470,7 +470,7 @@ fn unknown_failures_and_identity_changes_never_replay_but_explicit_rejections_ar
 fn target_restrictions_and_send_policy_reject_before_business_requests() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [7; 32]);
+    let refs = References::new(store.root().join("references"));
     let backend = Fake {
         calls: Cell::new(0),
         writes: Cell::new(0),
@@ -589,7 +589,7 @@ fn card_aliases_follow_group_precedence_and_quick_ack_is_never_completion() {
     }
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [7; 32]);
+    let refs = References::new(store.root().join("references"));
     let backend = Fake {
         calls: Cell::new(0),
         writes: Cell::new(0),
@@ -753,7 +753,6 @@ fn file_calls_bind_content_retain_before_native_access_and_pin_authenticated_sou
     struct Files<'a> {
         identity: Fake,
         store: &'a Store,
-        refs: &'a References,
         path: RefCell<Option<PathBuf>>,
     }
     impl Backend for Files<'_> {
@@ -778,13 +777,10 @@ fn file_calls_bind_content_retain_before_native_access_and_pin_authenticated_sou
                 )
             );
             assert_eq!(std::fs::read(&path).unwrap(), b"synthetic-source-bytes");
-            let pointer: Value = serde_json::from_slice(
+            let owned: Value = serde_json::from_slice(
                 &std::fs::read(path.parent().unwrap().join(".qq-cli-attachment.json")).unwrap(),
             )
             .unwrap();
-            let owned: Value = self
-                .refs
-                .get("a1", pointer["reference"].as_str().unwrap())?;
             assert_eq!(owned["persistent"], true);
             let record = ledger::get(self.store, "api-example")?;
             assert_eq!(record.outcome, Outcome::Pending);
@@ -796,7 +792,7 @@ fn file_calls_bind_content_retain_before_native_access_and_pin_authenticated_sou
     for mode in ["ok", "rejected", "interrupted", "changed"] {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
-        let refs = References::with_key(store.root().join("references"), [7; 32]);
+        let refs = References::new(store.root().join("references"));
         let source = temp.path().join("image.bin");
         std::fs::write(&source, b"synthetic-source-bytes").unwrap();
         let backend = Files {
@@ -806,7 +802,6 @@ fn file_calls_bind_content_retain_before_native_access_and_pin_authenticated_sou
                 mode: Cell::new(mode),
             },
             store: &store,
-            refs: &refs,
             path: RefCell::new(None),
         };
         let config = crate::storage::config::Config::default();
@@ -877,27 +872,17 @@ fn file_calls_bind_content_retain_before_native_access_and_pin_authenticated_sou
         );
         assert_eq!(backend.identity.writes.get(), 1);
         let old = SystemTime::now() + Duration::from_secs(2 * 24 * 60 * 60);
-        let pruned = attachments::cache::prune(&store, &refs, None, old, deadline()).unwrap();
+        let pruned = attachments::cache::prune(&store, None, old, deadline()).unwrap();
         assert_eq!(
             serde_json::to_value(pruned).unwrap()["data"]["removedFiles"],
             0
         );
         assert!(path.exists());
-        let marker: Value = serde_json::from_slice(
-            &std::fs::read(path.parent().unwrap().join(".qq-cli-attachment.json")).unwrap(),
-        )
-        .unwrap();
-        let token = marker["reference"].as_str().unwrap();
-        let prefix = token.rsplit_once('.').unwrap().0;
-        let file = store
-            .root()
-            .join("references")
-            .join(format!("{prefix}.json"));
-        let mut owned: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        owned["persistent"] = json!(false);
-        std::fs::write(&file, serde_json::to_vec(&owned).unwrap()).unwrap();
-        assert!(refs.get::<Value>("a1", token).is_err());
-        let preserved = attachments::cache::prune(&store, &refs, None, old, deadline()).unwrap();
+        let marker_path = path.parent().unwrap().join(".qq-cli-attachment.json");
+        let marker: Value = serde_json::from_slice(&std::fs::read(&marker_path).unwrap()).unwrap();
+        assert_eq!(marker["persistent"], json!(true));
+        std::fs::write(&marker_path, b"not-json").unwrap();
+        let preserved = attachments::cache::prune(&store, None, old, deadline()).unwrap();
         let preserved = serde_json::to_value(preserved).unwrap();
         assert_eq!(preserved["data"]["removedFiles"], 0);
         assert_eq!(preserved["data"]["preservedEntries"], 1);

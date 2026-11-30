@@ -10,7 +10,7 @@ fn ready_label_and_open_endpoint_without_original_inputs_never_probe_or_create_e
     trap.set_nonblocking(true).unwrap();
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [86; 32]);
+    let refs = References::new(store.root().join("references"));
     let release = catalog::lookup("4.18.41").unwrap();
     let instance = Instance {
         id: "instance".into(),

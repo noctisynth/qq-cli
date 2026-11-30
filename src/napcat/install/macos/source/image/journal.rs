@@ -2,7 +2,7 @@
 use super::*;
 use crate::storage::{
     references::References,
-    state::{Store, atomic_json, durable::Lock, private_dir},
+    state::{Lock, Store, atomic_json, private_dir},
 };
 use serde::{Deserialize, Serialize};
 pub mod cleanup;

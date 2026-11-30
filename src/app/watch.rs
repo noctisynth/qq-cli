@@ -75,7 +75,7 @@ pub fn execute_watch(
         expected_version: &installation.version,
     };
     session.authorize(conversation.as_ref(), false)?;
-    let references = References::open(&store, &credentials, deadline)?;
+    let references = References::for_store(&store);
     let mut source = transport.source(endpoint, &token)?;
     crate::messaging::watch::run_resuming(
         &session,

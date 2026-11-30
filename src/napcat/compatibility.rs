@@ -182,8 +182,7 @@ pub fn available_witnesses(
         .try_exists()
         .map_err(|_| crate::core::error::AppError::storage())?
     {
-        let credentials = crate::storage::credentials::SystemCredentials::new(store.root())?;
-        let refs = crate::storage::references::References::existing(store, &credentials)?;
+        let refs = crate::storage::references::References::for_store(store);
         witnesses.extend(local::load(store, &refs)?);
     }
     Ok(witnesses)

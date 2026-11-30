@@ -150,7 +150,6 @@ mod managed;
 fn managed_albums_enforce_group_scope_native_failures_and_content_bound_batch_lifetimes() {
     use qq_cli::storage::{
         credentials::{Credentials, SystemCredentials},
-        references::References,
         state::{Installation, Instance, Store},
     };
     use std::time::{Duration, Instant, SystemTime};
@@ -290,21 +289,13 @@ fn managed_albums_enforce_group_scope_native_failures_and_content_bound_batch_li
                                         std::fs::read(&path).unwrap(),
                                         b"synthetic-album-source"
                                     );
-                                    let pointer: Value = serde_json::from_slice(
+                                    let owned: Value = serde_json::from_slice(
                                         &std::fs::read(
                                             path.parent().unwrap().join(".qq-cli-attachment.json"),
                                         )
                                         .unwrap(),
                                     )
                                     .unwrap();
-                                    let references = References::existing(
-                                        &Store::new(root.clone()),
-                                        &SystemCredentials::new(&root).unwrap(),
-                                    )
-                                    .unwrap();
-                                    let owned: Value = references
-                                        .get("a1", pointer["reference"].as_str().unwrap())
-                                        .unwrap();
                                     assert_eq!(owned.get("persistent"), None);
                                     let ledger = qq_cli::requests::ledger::get(
                                         &Store::new(root.clone()),
@@ -508,10 +499,8 @@ fn managed_albums_enforce_group_scope_native_failures_and_content_bound_batch_li
                 assert!(!text.contains(secret));
             }
             if matches!(mode, "image" | "batch" | "video" | "batch-changed") {
-                let refs = References::existing(&store, &vault.0).unwrap();
                 let result = qq_cli::messaging::attachments::cache::prune(
                     &store,
-                    &refs,
                     None,
                     SystemTime::now() + Duration::from_secs(2 * 24 * 60 * 60),
                     Instant::now() + Duration::from_secs(5),

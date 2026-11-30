@@ -46,11 +46,6 @@ pub(super) fn execute(
             .join("attachments")
             .try_exists()
             .map_err(|_| AppError::storage())?
-            && !store
-                .root()
-                .join("attachment-removals")
-                .try_exists()
-                .map_err(|_| AppError::storage())?
         {
             return Ok(Some(Envelope::typed(
                 crate::core::contracts::write::Pruned {
@@ -63,11 +58,8 @@ pub(super) fn execute(
                 },
             )));
         }
-        let credentials = SystemCredentials::new(store.root())?;
-        let references = References::existing(store, &credentials)?;
         return crate::messaging::attachments::cache::prune(
             store,
-            &references,
             cli.instance.as_deref(),
             std::time::SystemTime::now(),
             deadline,
@@ -171,8 +163,7 @@ pub(super) fn execute(
                 4,
             ));
         }
-        let credentials = SystemCredentials::new(store.root())?;
-        let references = References::existing(store, &credentials)?;
+        let references = References::for_store(store);
         return installation::uninstall(store, installation_id, &references, deadline).map(Some);
     }
     Ok(None)

@@ -53,7 +53,7 @@ fn signed_job_precedes_original_child_and_root_recovers_without_respawn() {
     if let Some(root) = std::env::var_os(ROLE) {
         let root = PathBuf::from(root);
         let store = Store::new(root.join("state"));
-        let refs = References::with_key(store.root().join("references"), [47; 32]);
+        let refs = References::new(store.root().join("references"));
         let t = target();
         let record = load(&path(&store, &t.instance_id, &t.run_id).unwrap(), &refs).unwrap();
         assert!(record.target == t && record.request_id == "original-request");
@@ -105,7 +105,7 @@ fn signed_job_precedes_original_child_and_root_recovers_without_respawn() {
     let release = Release(root.join("release"));
     let store = Store::new(root.join("state"));
     setup(&store);
-    let refs = References::with_key(store.root().join("references"), [47; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut environment = BTreeMap::from([(OsString::from(ROLE), root.as_os_str().to_owned())]);
     if let Some(system) = std::env::var_os("SystemRoot") {
         environment.insert("SYSTEMROOT".into(), system);
@@ -312,8 +312,6 @@ fn signed_job_precedes_original_child_and_root_recovers_without_respawn() {
     }
     let pointer_path = path(&store, "original-instance", "original-run").unwrap();
     let before = std::fs::read(&pointer_path).unwrap();
-    let wrong = References::with_key(store.root().join("references"), [48; 32]);
-    assert!(reopen_root(&store, &wrong, &target(), deadline()).is_err());
     assert_eq!(std::fs::read(&pointer_path).unwrap(), before);
     drop(release);
     let until = deadline();
@@ -350,7 +348,7 @@ fn failed_dispatch_keeps_job_identity_and_never_replays_pending_or_unknown() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
     setup(&store);
-    let refs = References::with_key(store.root().join("references"), [49; 32]);
+    let refs = References::new(store.root().join("references"));
     let invalid = temp.path().join("original-invalid.exe");
     std::fs::write(&invalid, b"original non executable").unwrap();
     let environment = BTreeMap::new();

@@ -91,7 +91,7 @@ pub fn automatic<C: Credentials, P: Probe>(
     match crate::napcat::runtime::default_start::select(
         context.store,
         context.references,
-        context.release.version,
+        &context.release.version,
         deadline,
     )? {
         crate::napcat::runtime::default_start::Selection::Create { request_id } => {

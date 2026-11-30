@@ -80,7 +80,7 @@ fn setup_version(version: &str) -> (tempfile::TempDir, Store, References, Plan, 
         process_started: None,
     });
     tx.commit().unwrap();
-    let refs = References::with_key(store.root().join("references"), [17; 32]);
+    let refs = References::new(store.root().join("references"));
     assert!(matches!(
         layout::prepare(&store, &refs, "instance", "layout", deadline()).unwrap(),
         layout::Preparation::Ready(_)

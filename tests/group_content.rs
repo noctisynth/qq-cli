@@ -172,8 +172,7 @@ fn managed_group_content_binds_message_identity_and_preserves_first_page_uncerta
             process_started: None,
         });
         tx.commit().unwrap();
-        let refs =
-            References::open(&store, &creds.0, Instant::now() + Duration::from_secs(5)).unwrap();
+        let refs = References::for_store(&store);
         let token = refs
             .issue(
                 "m1",

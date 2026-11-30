@@ -15,7 +15,7 @@ impl Credentials for NoSecrets {
 fn start_without_prior_compatibility_evidence_proceeds_to_preparation() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [87; 32]);
+    let refs = References::new(store.root().join("references"));
     let context = Context {
         store: &store,
         references: &refs,
@@ -48,7 +48,7 @@ fn start_without_prior_compatibility_evidence_proceeds_to_preparation() {
 fn composed_preparation_can_acquire_its_lifecycle_lock_and_errors_keep_the_start_key() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [60; 32]);
+    let refs = References::new(store.root().join("references"));
     let context = Context {
         store: &store,
         references: &refs,
@@ -95,7 +95,7 @@ fn selected_version(version: &str) {
     use crate::storage::state::Installation;
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [61; 32]);
+    let refs = References::new(store.root().join("references"));
     let release = crate::napcat::install::catalog::lookup(version).unwrap();
     let installed = Installation {
         id: "synthetic-installation".into(),

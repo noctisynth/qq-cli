@@ -11,7 +11,7 @@ fn deadline() -> Instant {
 fn only_authenticated_stopped_ancestors_are_exposed_and_missing_proofs_fail_closed() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [71; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut tx = store.transaction(deadline()).unwrap();
     tx.registry.installations.push(Installation {
         id: "install".into(),
@@ -61,8 +61,6 @@ fn only_authenticated_stopped_ancestors_are_exposed_and_missing_proofs_fail_clos
             std::fs::read(store.root().join("registry.json")).unwrap(),
             before
         );
-        let wrong = References::with_key(store.root().join("references"), [72; 32]);
-        assert!(predecessors(&store, &wrong, &plan, deadline()).is_err());
         let mut stale = plan.clone();
         stale.run_id = "unrelated".into();
         assert!(predecessors(&store, &refs, &stale, deadline()).is_err());

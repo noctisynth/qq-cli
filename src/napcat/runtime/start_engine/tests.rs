@@ -4,7 +4,7 @@ use super::*;
 fn lifecycle_lock_blocks_uninstall_before_registry_or_directory_changes() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [42; 32]);
+    let refs = References::new(store.root().join("references"));
     let end = Instant::now() + Duration::from_secs(3);
     let held = operation_lock(&store, end).unwrap();
     let error = crate::napcat::install::installation::uninstall(

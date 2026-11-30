@@ -11,7 +11,7 @@ fn fixture() {
     let digest = std::env::var("QQ_CLI_RELEASE_DIGEST").unwrap();
     let mount = PathBuf::from(std::env::var_os("QQ_CLI_RELEASE_MOUNT").unwrap());
     let store = Store::new(base.join("state"));
-    let references = References::with_key(store.root().join("references"), [75; 32]);
+    let references = References::new(store.root().join("references"));
     let image = store.root().join("qq-images").join(format!("{digest}.dmg"));
     let size = std::fs::metadata(&image).unwrap().len();
     let f = Fixture {

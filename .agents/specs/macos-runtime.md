@@ -32,5 +32,5 @@
 
 ## 凭据、传输与进程管理
 
-- **凭据存储（待 Phase 2 启动前拍板）**：本地状态不再使用 Keychain HMAC 签名；目标默认将实例随机生成的 NapCat API/WebUI/JWT token 存于实例私有 `0600` 文件（彻底消除 ad-hoc 二进制升级触发 macOS Keychain 弹窗锁死，并移除 `--authorize-keychain` 与授权子进程），或由维护者在 Phase 2 开始前确认是否保留可选 Keychain。*当前 `v0.2.3` 仍强制使用 Keychain 与 `--authorize-keychain`（Phase 2 迁移）。*
-- **传输与进程控制**：统一使用单栈 `reqwest` 与随机 Bearer Token；进程停止改为记录 PID + 启动时间并通过常规进程组 / `SIGTERM` → `SIGKILL` 清理受管进程树，移除 `build.rs`、`cc`、4 个 C 适配文件（`census.c`/`socket.c`/`terminate.c`/`disk.c`）与全部 7 个 `--internal-macos-*` 自工作进程。*当前 `v0.2.3` 仍使用 `audit_token`、`socket.c` 与 7 个自工作进程（Phase 3–4 移除）。*
+- **凭据存储**：本地状态不再使用 Keychain HMAC 签名；实例随机生成的 NapCat API/WebUI/JWT token 保存在状态目录的 `0600` 私有文件（`credentials.json`）中，已移除 macOS Keychain 适配器、`--authorize-keychain` 及授权自工作进程，避免 ad-hoc 二进制升级触发系统 Keychain 弹窗。
+- **传输与进程控制**：统一使用单栈 `reqwest` 与随机 Bearer Token；进程停止改为记录 PID + 启动时间并通过常规进程组 / `SIGTERM` → `SIGKILL` 清理受管进程树，移除 `build.rs`、`cc`、4 个 C 适配文件（`census.c`/`socket.c`/`terminate.c`/`disk.c`）与剩余 `--internal-macos-*` 自工作进程。*当前代码仍使用 `audit_token`、`socket.c` 与剩余挂载/复制/签名自工作进程（Phase 3–4 移除）。*

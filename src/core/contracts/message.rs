@@ -5,7 +5,7 @@ use serde::Serialize;
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Message {
-    #[schemars(regex(pattern = "^m1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$"))]
+    #[schemars(regex(pattern = "^m1\\.[A-Za-z0-9_-]+$"))]
     pub message_ref: String,
     #[schemars(regex(pattern = "^-?[0-9]+$"))]
     pub id: String,
@@ -53,10 +53,7 @@ pub enum KnownSegment {
     },
     Reply {
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[schemars(
-            with = "String",
-            regex(pattern = "^m1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")
-        )]
+        #[schemars(with = "String", regex(pattern = "^m1\\.[A-Za-z0-9_-]+$"))]
         message_ref: Option<String>,
     },
     Image {
@@ -135,16 +132,13 @@ pub enum Availability {
     Available {
         downloadable: Yes,
         #[serde(rename = "mediaRef")]
-        #[schemars(regex(pattern = "^f1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$"))]
+        #[schemars(regex(pattern = "^f1\\.[A-Za-z0-9_-]+$"))]
         media_ref: String,
     },
     Unavailable {
         downloadable: No,
         #[serde(rename = "mediaRef", skip_serializing_if = "Option::is_none")]
-        #[schemars(
-            with = "String",
-            regex(pattern = "^f1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")
-        )]
+        #[schemars(with = "String", regex(pattern = "^f1\\.[A-Za-z0-9_-]+$"))]
         media_ref: Option<String>,
     },
 }

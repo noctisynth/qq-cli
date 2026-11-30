@@ -35,7 +35,7 @@ fn source() -> Target {
 fn local_observations_are_signed_exact_and_idempotent_without_body_or_secrets() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [61; 32]);
+    let refs = References::new(store.root().join("references"));
     assert!(load(&store, &refs).unwrap().is_empty());
     assert!(!store.root().exists());
     {
@@ -57,8 +57,6 @@ fn local_observations_are_signed_exact_and_idempotent_without_body_or_secrets() 
         super::super::evaluate(&changed, &witnesses).state,
         Verdict::Unknown
     );
-    let wrong = References::with_key(store.root().join("references"), [62; 32]);
-    assert!(load(&store, &wrong).is_err());
     let path = store
         .root()
         .join("compatibility-evidence")
@@ -72,7 +70,7 @@ fn local_observations_are_signed_exact_and_idempotent_without_body_or_secrets() 
 fn local_observations_preserve_unknown_entries_and_reject_digest_conflict() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [63; 32]);
+    let refs = References::new(store.root().join("references"));
     let tx = store
         .transaction(Instant::now() + Duration::from_secs(5))
         .unwrap();

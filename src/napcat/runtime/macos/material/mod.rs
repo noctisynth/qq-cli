@@ -284,7 +284,7 @@ pub fn prepare(
 }
 fn promote(
     mut tx: Transaction<'_>,
-    lifecycle: &crate::storage::state::durable::Lock,
+    lifecycle: &crate::storage::state::Lock,
     plan: &Plan,
 ) -> Result<()> {
     let (instance, _) = scope(&tx, plan)?;

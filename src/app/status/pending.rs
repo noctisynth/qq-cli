@@ -31,7 +31,7 @@ pub(crate) fn execute_pending(
             .iter()
             .find(|i| i.id == instance.installation_id)
             .ok_or_else(changed)?;
-        let refs = crate::storage::references::References::existing(store, credentials)?;
+        let refs = crate::storage::references::References::for_store(store);
         let (capability, material) = {
             let tx = store.transaction(deadline)?;
             let capability =
@@ -97,7 +97,7 @@ pub(crate) fn execute_pending(
             .iter()
             .find(|v| v.id == instance.installation_id)
             .ok_or_else(changed)?;
-        let refs = crate::storage::references::References::existing(store, credentials)?;
+        let refs = crate::storage::references::References::for_store(store);
         let service = {
             let tx = store.transaction(deadline)?;
             run::reopen_service(&tx, &refs, instance, installation, deadline)?

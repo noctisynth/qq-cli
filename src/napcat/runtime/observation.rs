@@ -43,7 +43,7 @@ pub(crate) fn record(
         return Err(conflict());
     }
     let credentials = SystemCredentials::new(store.root())?;
-    let refs = References::existing(store, &credentials)?;
+    let refs = References::for_store(store);
     let tx = store.transaction(deadline)?;
     if !tx.registry.instances.iter().any(|i| i == selected)
         || !tx.registry.installations.iter().any(|i| i == installation)

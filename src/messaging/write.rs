@@ -174,12 +174,11 @@ pub fn execute<B: Backend>(
             None
         };
         for snapshot in snapshots.drain(..) {
-            let refs = references.ok_or_else(AppError::storage)?;
             if let Some(intent) = &intent {
-                retained.push(snapshot.retain_for_intent(intent, refs, deadline)?);
+                retained.push(snapshot.retain_for_intent(intent, deadline)?);
             } else {
                 let id = ephemeral.as_deref().ok_or_else(AppError::storage)?;
-                retained.push(snapshot.retain(store, refs, id, &scope, deadline)?);
+                retained.push(snapshot.retain(store, id, &scope, deadline)?);
             }
         }
         if Instant::now() >= deadline {
@@ -192,6 +191,9 @@ pub fn execute<B: Backend>(
         Ok(())
     })();
     if let Err(mut error) = preflight {
+        for item in retained {
+            item.discard();
+        }
         if let Some(intent) = intent {
             intent.finish(
                 Outcome::Rejected,
@@ -264,6 +266,9 @@ pub fn execute<B: Backend>(
         Err(error) => {
             // A backend error can occur after sending. Only HTTP authentication refusal is known not to execute the action.
             if error.code == "BACKEND_AUTH" {
+                for item in retained {
+                    item.discard();
+                }
                 if let Some(intent) = intent {
                     intent.finish(
                         Outcome::Rejected,

@@ -26,7 +26,7 @@ impl Inputs {
             refs,
             source,
             &installation,
-            evidence.release.version,
+            &evidence.release.version,
             deadline,
         )
     }

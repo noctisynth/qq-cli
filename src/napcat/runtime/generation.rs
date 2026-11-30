@@ -52,7 +52,7 @@ impl Inputs {
             refs,
             source,
             &installation,
-            evidence.release.version,
+            &evidence.release.version,
             deadline,
         )
     }
@@ -380,7 +380,7 @@ pub(crate) fn reserve_macos(
     refs: &References,
     source: &Instance,
     installation: &Installation,
-    lifecycle: &crate::storage::state::durable::Lock,
+    lifecycle: &crate::storage::state::Lock,
     deadline: Instant,
 ) -> Result<NextRun> {
     if source.installation_id != installation.id {
@@ -394,7 +394,7 @@ pub(crate) fn reserve_macos_version(
     refs: &References,
     source: &Instance,
     installation: &Installation,
-    lifecycle: &crate::storage::state::durable::Lock,
+    lifecycle: &crate::storage::state::Lock,
     deadline: Instant,
 ) -> Result<NextRun> {
     reserve_guarded(

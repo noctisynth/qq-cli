@@ -247,15 +247,7 @@ CLI 版本与 Framework 版本分别维护。两种平台重新运行上面的�
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/noctisynth/qq-cli/main/scripts/install-macos.sh)" -- --uninstall
 ```
 
-卸载会保留程序版本、QQ 数据和凭据。
-
-macOS 升级后若 Keychain 拒绝访问，保留旧程序和凭据，显式运行：
-
-```sh
-qq-cli --instance <instance-id> napcat start --authorize-keychain --timeout 1800
-```
-
-在系统对话框中输入登录钥匙串密码，并为该 CLI 选择 **始终允许（Always Allow）**。若出现多项提示，请逐项完成。保留原凭据，无需删除密钥或重新配置 QQ。
+卸载会保留程序版本、QQ 数据和凭据。macOS 实例的本地 API/控制面令牌默认保存在状态目录的 `0600` 私有文件（`credentials.json`）中，无需系统钥匙串授权弹窗。
 
 闪传支持 `flash create PATH... --request-id KEY`、`info/list/resolve/link/url`、`send` 和 `download`。文件与目录使用有界影本；创建或下载回执只表示任务接受，完整传输另行观察。详见 [文件指引](skills/qq-cli/references/files.md)。
 

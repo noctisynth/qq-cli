@@ -36,7 +36,7 @@ fn ingest(watch: &mut Watch<'_>, value: &Value) -> qq_cli::core::error::Result<O
 #[test]
 fn event_stream_scopes_normalizes_deduplicates_and_reports_gaps() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [71; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let mut watch = Watch::new(
         scope(),
@@ -91,7 +91,7 @@ fn event_stream_scopes_normalizes_deduplicates_and_reports_gaps() {
 #[test]
 fn event_stream_filters_before_reference_creation_and_stops_on_identity_change() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [72; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let mut config = Config::default();
     config.permissions.targets = vec!["group:20002".into()];
     let mut watch = Watch::new(
@@ -136,7 +136,7 @@ fn event_stream_filters_before_reference_creation_and_stops_on_identity_change()
 #[test]
 fn outgoing_private_events_use_recipient_and_stream_limits_are_explicit() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [73; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let mut watch = Watch::new(
         scope(),
@@ -193,7 +193,7 @@ fn outgoing_private_events_use_recipient_and_stream_limits_are_explicit() {
 #[test]
 fn unsupported_notices_do_not_leak_raw_payloads_and_frame_budgets_are_bounded() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [74; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let mut watch = Watch::new(
         scope(),
@@ -263,7 +263,7 @@ fn unsupported_notices_do_not_leak_raw_payloads_and_frame_budgets_are_bounded() 
 #[test]
 fn known_notices_are_typed_and_private_notices_respect_conversation_filter() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [81; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     for kind in [
         "group_recall",
@@ -320,7 +320,7 @@ fn groupless_notify_sentinel_is_filtered_or_unsupported_without_stopping_watch()
             (None, true),
         ] {
             let temp = tempfile::tempdir().unwrap();
-            let refs = References::with_key(temp.path().join("refs"), [83; 32]);
+            let refs = References::new(temp.path().join("refs"));
             let mut config = Config::default();
             if policy {
                 config.permissions.targets = vec!["group:20001".into()];
@@ -356,7 +356,7 @@ fn groupless_notify_sentinel_is_filtered_or_unsupported_without_stopping_watch()
 #[test]
 fn zero_group_sentinel_does_not_relax_required_group_or_malformed_notify_ids() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [84; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     for (kind, group) in [
         ("group_recall", json!(0)),
@@ -388,7 +388,7 @@ fn zero_group_sentinel_does_not_relax_required_group_or_malformed_notify_ids() {
 #[test]
 fn malformed_known_notice_fields_stop_stream_and_unknown_subtypes_remain_unsupported() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [82; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     for (field, value) in [
         ("operator_id", json!(null)),

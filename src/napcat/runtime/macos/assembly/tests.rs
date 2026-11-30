@@ -13,7 +13,7 @@ fn completed_deployments_still_require_authenticated_framework_and_exact_adapter
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path().canonicalize().unwrap();
         let store = Store::new(base.join("state"));
-        let refs = References::with_key(store.root().join("references"), [23; 32]);
+        let refs = References::new(store.root().join("references"));
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file("payload", zip::write::SimpleFileOptions::default())
@@ -74,18 +74,8 @@ fn completed_deployments_still_require_authenticated_framework_and_exact_adapter
             0 => std::fs::write(installed.directory.join("payload"), b"changed").unwrap(),
             1 => std::fs::write(installed.directory.join("extra"), b"unknown").unwrap(),
             2 => std::fs::write(adapter.entry(), b"changed").unwrap(),
-            _ => {}
+            _ => continue,
         }
-        let wrong = References::with_key(store.root().join("references"), [24; 32]);
-        assert!(
-            verify_published(
-                &store,
-                if variant == 3 { &wrong } else { &refs },
-                &installed,
-                &adapter,
-                deadline
-            )
-            .is_err()
-        );
+        assert!(verify_published(&store, &refs, &installed, &adapter, deadline).is_err());
     }
 }

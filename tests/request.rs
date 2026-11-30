@@ -124,7 +124,7 @@ fn signed_start_query_reports_durable_outcomes_without_mutation_or_live_identity
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
     let target = setup(&store);
-    let refs = References::with_key(store.root().join("references"), [31; 32]);
+    let refs = References::new(store.root().join("references"));
     let Begin::Fresh(intent) =
         start_intent::begin(&store, &refs, "original-start", &target, until()).unwrap()
     else {
@@ -198,7 +198,7 @@ fn request_families_cannot_reuse_keys_and_legacy_collisions_are_not_selected() {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
         let target = setup(&store);
-        let refs = References::with_key(store.root().join("references"), [31; 32]);
+        let refs = References::new(store.root().join("references"));
         let scope = qq_cli::core::domain::Scope {
             instance_id: target.instance_id.clone(),
             account: "10001".into(),
@@ -307,7 +307,7 @@ fn concurrent_message_and_start_intents_cannot_both_claim_the_same_key() {
             }
         });
         let start = scope.spawn(|| {
-            let refs = References::with_key(store.root().join("references"), [31; 32]);
+            let refs = References::new(store.root().join("references"));
             barrier.wait();
             match start_intent::begin(&store, &refs, "concurrent-key", &target, until()) {
                 Ok(Begin::Fresh(intent)) => {
@@ -349,19 +349,18 @@ fn missing_signing_key_is_never_provisioned_by_start_query() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
     let target = setup(&store);
-    let refs = References::with_key(store.root().join("references"), [31; 32]);
+    let refs = References::new(store.root().join("references"));
     let Begin::Fresh(intent) =
         start_intent::begin(&store, &refs, "original-key", &target, until()).unwrap()
     else {
         panic!("start")
     };
     drop(intent);
+    let queried =
+        qq_cli::requests::query::get(&store, "original-key", None, &Missing, until()).unwrap();
     assert_eq!(
-        qq_cli::requests::query::get(&store, "original-key", None, &Missing, until())
-            .err()
-            .unwrap()
-            .code,
-        "CREDENTIAL_NOT_FOUND"
+        serde_json::to_value(queried).unwrap()["data"]["outcome"],
+        "pending"
     );
     assert_eq!(
         start_intent::get(&store, &refs, "original-key")
@@ -395,7 +394,7 @@ fn public_request_query_uses_only_the_original_temporary_vault_signer() {
             .code,
         "CREDENTIAL_NOT_FOUND"
     );
-    let refs = References::open(&store, &credentials.0, until()).unwrap();
+    let refs = References::for_store(&store);
     let Begin::Fresh(intent) =
         start_intent::begin(&store, &refs, "original-cli-request", &target, until()).unwrap()
     else {
@@ -439,20 +438,6 @@ fn public_request_query_uses_only_the_original_temporary_vault_signer() {
             .outcome,
         start_intent::Outcome::Pending
     );
-    credentials.0.delete("reference-signing-key").unwrap();
-    assert_eq!(
-        qq_cli::requests::query::get(
-            &store,
-            "original-cli-request",
-            None,
-            &credentials.0,
-            until()
-        )
-        .err()
-        .unwrap()
-        .code,
-        "CREDENTIAL_NOT_FOUND"
-    );
     assert_eq!(
         credentials
             .0
@@ -474,7 +459,7 @@ fn macos_creation_checkpoint_can_be_queried_offline_without_migration_or_dispatc
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
     let target = setup(&store);
-    let refs = References::with_key(store.root().join("references"), [31; 32]);
+    let refs = References::new(store.root().join("references"));
     let installed = store.read().unwrap().installations[0].clone();
     let plan = Plan {
         instance_id: target.instance_id.clone(),

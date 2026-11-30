@@ -227,7 +227,7 @@ fn scoped_image_download_streams_tls_bytes_and_withholds_output_after_account_ch
     for private in [false, true] {
         for guard in [false, true] {
             let temp = tempfile::tempdir().unwrap();
-            let refs = References::with_key(temp.path().join("refs"), [93; 32]);
+            let refs = References::new(temp.path().join("refs"));
             let mut raw = json!({"message_id":"40000","real_seq":"100","time":1700000000,"self_id":"10001","user_id":"10002","message_type":if private {"private"}else{"group"},"message":[{"type":"image","data":{"file":"same.png","file_size":"3","url":URL}}]});
             raw[if private { "target_id" } else { "group_id" }] =
                 json!(if private { "10001" } else { "20001" });

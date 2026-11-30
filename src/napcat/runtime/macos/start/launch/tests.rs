@@ -37,7 +37,7 @@ fn actual_sandbox_child_is_recorded_once_and_cannot_write_or_execute_outside_its
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
     let store = Store::new(base.join("state"));
-    let refs = References::with_key(store.root().join("references"), [59; 32]);
+    let refs = References::new(store.root().join("references"));
     let lease = crate::napcat::runtime::ports::Lease::dynamic(deadline()).unwrap();
     let ports: Ports = lease.ports();
     let release = catalog::lookup("4.18.41").unwrap();

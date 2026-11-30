@@ -207,44 +207,8 @@ pub(crate) fn retire(
             && super::generation::descends_from(store, refs, instance, &plan.run_id)?);
     if plan.instance_id == instance.id && same_run {
         guard()?;
-        #[cfg(windows)]
         std::fs::remove_file(path).map_err(|_| AppError::storage())?;
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        remove_pointer(&path, &pointer, guard)?;
     }
-    guard()
-}
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn remove_pointer(
-    path: &std::path::Path,
-    expected: &Pointer,
-    guard: &dyn Fn() -> Result<()>,
-) -> Result<()> {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    let directory =
-        crate::storage::state::durable::Directory::open(path.parent().ok_or_else(conflict)?)?;
-    let file = std::fs::File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .map_err(|_| conflict())?;
-    let mut bytes = Vec::new();
-    (&file)
-        .take(4097)
-        .read_to_end(&mut bytes)
-        .map_err(|_| conflict())?;
-    if bytes.len() > 4096 {
-        return Err(conflict());
-    }
-    let current: Pointer = serde_json::from_slice(&bytes).map_err(|_| conflict())?;
-    if current.schema_version != expected.schema_version || current.reference != expected.reference
-    {
-        return Err(conflict());
-    }
-    guard()?;
-    directory.remove_file("active.json", &file)?;
     guard()
 }
 

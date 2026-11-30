@@ -13,11 +13,11 @@
   - 删除 `scripts/check-architecture.ps1` 与 `scripts/check-contracts.ps1`；去掉 `scripts/check.ps1` / `scripts/check-macos.sh` 的全局 `-j1` 与全局 `--test-threads=1`（macOS 仅对并发争抢 `hdiutil`/`sandbox-exec` 的少量单测局部串行，待 Phase 3 移除）。
   - 简化打包与安装器校验（`scripts/macos_release.py`、`scripts/install-macos.sh`），对 `skills/qq-cli/**` 改用目录规则校验而非多处逐文件硬编码（Windows `scripts/release.psm1` 已按目录规则校验）。
   - 清理 `Cargo.toml` 中冗余的 `=x.y.z` 精确小版本死锁；简化 `src/cli/rules.rs` 171 条附件组合 JSON Schema 展开（保留 `core/contracts/scalar.rs` 71 行以维持 `const: true/false` 契约派生）；清理本地未跟踪的 `artifacts/macos-*-validation/` 残留。
-- [ ] **Phase 2：移除本地状态 HMAC 签名与 26 目录状态机**
-  - **待确认**：Phase 2 启动前与维护者最终确认 macOS 实例 token 存储——默认 `0600` 私有文件（彻底消除 ad-hoc 升级触发 Keychain 弹窗）还是保留可选 Keychain。
-  - 取消 `storage/references.rs` 的 30 种 HMAC 前缀与 26 个状态目录，收敛为 `registry.json` + `instances/<id>/` + 常规 `tempfile` 原子替换；移除 `storage/state/durable.rs` 与拒绝系统路径符号链接（如 `/tmp`）的限制，移除 Windows `whoami.exe`/`icacls.exe` 外部进程调用。
-  - 将 `message-ref`/`media-ref`/`cursor` 改为自包含编码或带上限/TTL 的轻量缓存，消除 `references/` 无限增长；移除 `--authorize-keychain` 与授权自工作进程。
-  - 简化出站附件临时副本（保留发前复制以防 NapCat 删用户原文件，改为发后/过期自动清理，移除 `a1` 签名与复杂保留链）。
+- [x] **Phase 2：移除本地状态 HMAC 签名与耐久层、简化凭据与引用**
+  - macOS/Unix 凭据改为 `<state_dir>/credentials.json`（`0600` 私有文件），移除 macOS Keychain 适配器、`--authorize-keychain` 与授权自工作进程（`--internal-macos-keychain-authorization-v1`）。
+  - 移除 `storage/references.rs` 的 HMAC 签名与 `hmac` 依赖、`reference-signing-key`、`SIGNING_KEY_REQUIRED` 及 26 目录签名检查；删除 `storage/state/durable/`（~1,500 行）、放开 `/tmp` 等祖先路径符号链接限制、移除 Windows `whoami.exe`/`icacls.exe` 外部进程调用。
+  - 将公开句柄 `m1`/`f1`/`c1`/`h1`/`e1` 改为自包含 base64url 编码（零磁盘写入，消除 `references/` 无限增长），`w1` 监听检查点改为带 64 条上限/24h TTL 的有界文件缓存。
+  - 简化出站附件临时副本：移除 `a1` 签名与 `attachment-removals/` 日志目录，直接在 `.qq-cli-attachment.json` 保存元数据，预检/鉴权失败自动清理临时副本，`media prune` 支持清理无 `--request-id` 过期副本（其余 macOS 运行时内部目录随 Phase 3 一并移除）。
 - [ ] **Phase 3：macOS 运行时与装配瘦身**
   - 支持从本机 `/Applications/QQ.app` 或指定/官方 DMG 建立专用副本，以标准 `hdiutil attach/detach` + `ditto`/`cp -cR` 替换 4,700 行 `m2` 挂载与 `copy/worker.rs`，解除单一 `QQ 7.0.2-53644` 全树哈希与 43 角色硬编码死锁。
   - 改为按规则动态从内向外直接调用 `codesign`，移除 `bundle/mod.rs` 全树指纹审计与 `signing/supervisor.rs`、`signing/worker.rs`、`signature/worker.rs`；将 macOS 启动超时预算回落至常规范围。
@@ -44,6 +44,4 @@
 
 ## 环境遗留
 
-- [ ] **早期测试遗留的两个本机 Keychain 合成条目**：早期 macOS 集成测试在随机临时状态目录创建了两个仅含合成签名密钥的 Keychain 条目，因跨测试清理失败且原临时目录已删，精确 `service` 哈希未知。
-  - 已查：条目不含真实账号、聊天或凭据；测试本身已不再产生新残留。
-  - 下一步：在获准只读查询本机 Keychain 元数据后定位精确 `service` 再单独删除，不批量清理既有 Keychain 条目。
+- [x] **早期测试遗留的本机 Keychain 合成条目与僵尸测试 DMG**：已核实并清理 `login.keychain-db` 中 10 个孤儿临时目录对应的全部 44 条 `qq-cli-*` 测试条目，以及 4 个未卸载的 `.tmp*` 测试 DMG 挂载；Phase 2 已移除 macOS Keychain 依赖，后续测试不再产生此类残留。

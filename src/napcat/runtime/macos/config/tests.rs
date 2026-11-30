@@ -35,7 +35,7 @@ fn setup() -> (tempfile::TempDir, Store, References) {
         process_started: None,
     });
     transaction.commit().unwrap();
-    let references = References::with_key(store.root().join("references"), [17; 32]);
+    let references = References::new(store.root().join("references"));
     (temp, store, references)
 }
 

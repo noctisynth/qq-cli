@@ -116,7 +116,7 @@ fn load(path: &Path, references: &References) -> Result<Option<Record>> {
 }
 fn save(
     transaction: &Transaction<'_>,
-    lifecycle: &crate::storage::state::durable::Lock,
+    lifecycle: &crate::storage::state::Lock,
     references: &References,
     path: &Path,
     record: &Record,

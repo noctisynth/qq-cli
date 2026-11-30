@@ -30,7 +30,7 @@ pub fn execute(cli: &Cli, output: &mut Output, cancel: &AtomicBool) -> Result<u8
     let store = Store::new(settings.state_dir.clone());
     let registry = store.read()?;
     let selected = match super::selection::resolve(cli, &store, &registry, deadline)? {
-        super::selection::Resolution::Selected(s) => s,
+        super::selection::Resolution::Selected(s) => *s,
         super::selection::Resolution::Immediate(_) => return Err(AppError::invalid()),
     };
     let instance = &selected.instance;

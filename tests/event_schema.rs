@@ -11,7 +11,7 @@ fn published_event_schema_validates_real_records_and_rejects_contract_violations
     assert_eq!(description["outputFormat"], "ndjson");
     let validator = jsonschema::validator_for(&description["responseSchema"]).unwrap();
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [83; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let mut watch = Watch::new(
         Scope {

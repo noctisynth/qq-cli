@@ -29,7 +29,7 @@ pub(super) fn retire(
     request: &str,
     deadline: Instant,
 ) -> Result<()> {
-    let work = crate::storage::state::durable::Lock::acquire(
+    let work = crate::storage::state::Lock::acquire(
         context.store.root(),
         "qq-source.lock",
         deadline,
@@ -72,7 +72,7 @@ pub(super) fn with_source<T>(
     deadline: Instant,
     operation: impl FnOnce(&Source, Instant) -> Result<T>,
 ) -> Result<T> {
-    let work = crate::storage::state::durable::Lock::acquire(
+    let work = crate::storage::state::Lock::acquire(
         context.store.root(),
         "qq-source.lock",
         deadline,

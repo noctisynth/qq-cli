@@ -42,10 +42,7 @@ pub enum Event {
         self_messages: Option<bool>,
         coverage: Coverage,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[schemars(
-            with = "String",
-            regex(pattern = "^w1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")
-        )]
+        #[schemars(with = "String", regex(pattern = "^w1\\.[A-Za-z0-9_-]+$"))]
         checkpoint: Option<String>,
     },
     Message {
@@ -55,10 +52,7 @@ pub enum Event {
         direction: Direction,
         message: Box<Message>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[schemars(
-            with = "String",
-            regex(pattern = "^w1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")
-        )]
+        #[schemars(with = "String", regex(pattern = "^w1\\.[A-Za-z0-9_-]+$"))]
         checkpoint: Option<String>,
     },
     Notice {
@@ -67,10 +61,7 @@ pub enum Event {
         #[serde(flatten)]
         content: NoticeContent,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[schemars(
-            with = "String",
-            regex(pattern = "^w1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")
-        )]
+        #[schemars(with = "String", regex(pattern = "^w1\\.[A-Za-z0-9_-]+$"))]
         checkpoint: Option<String>,
     },
     Gap {
@@ -92,10 +83,7 @@ pub enum Event {
         #[schemars(with = "String")]
         error_code: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[schemars(
-            with = "String",
-            regex(pattern = "^w1\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$")
-        )]
+        #[schemars(with = "String", regex(pattern = "^w1\\.[A-Za-z0-9_-]+$"))]
         checkpoint: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(with = "Recovery")]

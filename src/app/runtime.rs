@@ -32,10 +32,8 @@ pub(super) fn install(cli: &Cli, store: &Store, deadline: Instant) -> Result<Opt
     {
         let release = crate::napcat::install::catalog::lookup(version)?;
         crate::core::deadline::check(deadline)?;
-        // Establish the final redirected location before selecting a vault namespace.
         drop(store.transaction(deadline)?);
-        let credentials = SystemCredentials::new(store.root())?;
-        let references = References::open(store, &credentials, deadline)?;
+        let references = References::for_store(store);
         return crate::napcat::install::acquire::install(
             &release,
             from.as_deref(),
@@ -120,7 +118,7 @@ pub(super) fn start(
             #[cfg(windows)]
             {
                 let credentials = SystemCredentials::new(store.root())?;
-                let references = References::open(store, &credentials, deadline)?;
+                let references = References::for_store(store);
                 let environment = std::env::vars_os().collect();
                 let context = crate::napcat::runtime::start_engine::Context {
                     store,

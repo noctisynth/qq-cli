@@ -12,7 +12,7 @@ fn end() -> Instant {
 fn fixture() -> (tempfile::TempDir, Store, References, Instance, Installation) {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [93; 32]);
+    let refs = References::new(store.root().join("references"));
     let instance = Instance {
         id: "test-instance".into(),
         run_id: "test-run".into(),
@@ -440,29 +440,23 @@ fn successor_runs_keep_the_authenticated_root_for_default_retirement() {
 }
 
 #[test]
-fn absent_or_wrong_stop_authority_does_not_claim_a_new_generation() {
-    for missing in [true, false] {
-        let (_temp, store, refs, source, installation) = fixture();
-        let wrong = References::with_key(store.root().join("references"), [94; 32]);
-        if missing {
-            let path = std::fs::read_dir(store.root().join(if cfg!(windows) {
-                "instance-stops"
-            } else {
-                "macos-stops"
-            }))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-            std::fs::remove_file(path).unwrap();
-        }
-        let authority = if missing { &refs } else { &wrong };
-        assert!(run(&store, authority, &source, &installation).is_err());
-        assert_eq!(store.read().unwrap().instances[0], source);
-        assert!(!store.root().join("run-transitions").exists());
-        assert!(!store.root().join("run-origins").exists());
-    }
+fn absent_stop_authority_does_not_claim_a_new_generation() {
+    let (_temp, store, refs, source, installation) = fixture();
+    let path = std::fs::read_dir(store.root().join(if cfg!(windows) {
+        "instance-stops"
+    } else {
+        "macos-stops"
+    }))
+    .unwrap()
+    .next()
+    .unwrap()
+    .unwrap()
+    .path();
+    std::fs::remove_file(path).unwrap();
+    assert!(run(&store, &refs, &source, &installation).is_err());
+    assert_eq!(store.read().unwrap().instances[0], source);
+    assert!(!store.root().join("run-transitions").exists());
+    assert!(!store.root().join("run-origins").exists());
 }
 
 #[test]

@@ -33,7 +33,7 @@ impl Fixture {
     fn new(endpoint: String) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("state"));
-        let refs = References::with_key(store.root().join("references"), [46; 32]);
+        let refs = References::new(store.root().join("references"));
         let mut instance = instance();
         instance.endpoint = endpoint;
         instance.state = "prepared".into();
@@ -192,13 +192,12 @@ fn altered_identity_duplicate_registry_and_modified_bytes_are_rejected() {
         "PROCESS_IDENTITY_CHANGED"
     );
     let reference = fixture.write("j2", &fixture.record);
-    let prefix = reference.rsplit_once('.').unwrap().0;
     std::fs::write(
         fixture
             .store
             .root()
             .join("references")
-            .join(format!("{prefix}.json")),
+            .join(format!("{reference}.json")),
         b"{}",
     )
     .unwrap();

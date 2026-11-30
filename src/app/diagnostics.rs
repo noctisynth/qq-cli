@@ -50,8 +50,7 @@ impl Probe for NativeProbe {
         installation: &Installation,
         deadline: Instant,
     ) -> Result<()> {
-        let credentials = SystemCredentials::new(store.root())?;
-        let references = References::existing(store, &credentials)?;
+        let references = References::for_store(store);
         crate::napcat::install::installation::verify(store, installation, &references, deadline)
     }
     fn api(

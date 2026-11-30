@@ -18,7 +18,6 @@ sha2 = "0.10"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 getrandom = "0.4"
-hmac = "0.12"
 tempfile = "3"
 zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }

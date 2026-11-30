@@ -13,7 +13,7 @@ fn key(selection: Selection) -> String {
 fn stable_default_key_survives_empty_registry_and_refuses_changed_or_corrupt_checkpoints() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [61; 32]);
+    let refs = References::new(store.root().join("references"));
     let first = key(select(&store, &refs, "v4.18.38", until()).unwrap());
     let path = store.root().join("automatic-start/active.json");
     let original = std::fs::read(&path).unwrap();
@@ -42,7 +42,7 @@ fn stable_default_key_survives_empty_registry_and_refuses_changed_or_corrupt_che
 fn existing_selection_never_guesses_preparation_or_selects_among_multiple_instances() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
-    let refs = References::with_key(store.root().join("references"), [62; 32]);
+    let refs = References::new(store.root().join("references"));
     let mut tx = store.transaction(until()).unwrap();
     tx.registry
         .installations
@@ -108,7 +108,7 @@ fn concurrent_default_selection_publishes_one_stable_creation_key() {
                 let barrier = &barrier;
                 scope.spawn(move || {
                     let store = Store::new(root.clone());
-                    let refs = References::with_key(store.root().join("references"), [63; 32]);
+                    let refs = References::new(store.root().join("references"));
                     barrier.wait();
                     key(select(&store, &refs, "v4.18.38", until()).unwrap())
                 })

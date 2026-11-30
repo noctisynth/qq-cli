@@ -107,7 +107,7 @@ fn lines(output: &Output) -> Vec<Value> {
 fn continuous_watch_outlives_the_initial_deadline_and_count_and_still_cancels() {
     use std::sync::atomic::Ordering;
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [75; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let identity = Identity {
         changed: Cell::new(false),
         probes: Cell::new(0),
@@ -174,7 +174,7 @@ fn continuous_watch_outlives_the_initial_deadline_and_count_and_still_cancels() 
 #[test]
 fn continuous_idle_watch_rechecks_identity_after_the_original_total_deadline() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [75; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let identity = Identity {
         changed: Cell::new(false),
         probes: Cell::new(0),
@@ -224,7 +224,7 @@ fn continuous_idle_watch_rechecks_identity_after_the_original_total_deadline() {
 #[test]
 fn subscription_rechecks_identity_reconnects_with_gap_and_keeps_deduplication() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [75; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let identity = Identity {
         changed: Cell::new(false),
         probes: Cell::new(0),
@@ -282,7 +282,7 @@ fn subscription_rechecks_identity_reconnects_with_gap_and_keeps_deduplication() 
 #[test]
 fn reconnect_identity_change_stops_before_reading_new_account() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [76; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let identity = Identity {
         changed: Cell::new(false),
         probes: Cell::new(0),
@@ -329,7 +329,7 @@ fn output_failure_cancellation_and_policy_denial_always_disconnect_without_extra
         .flat_map(|mode| [false, true].map(move |continuous| (mode, continuous)))
     {
         let temp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(temp.path().join("refs"), [77; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let identity = Identity {
             changed: Cell::new(false),
             probes: Cell::new(0),
@@ -386,7 +386,7 @@ fn output_failure_cancellation_and_policy_denial_always_disconnect_without_extra
 #[test]
 fn repeated_disconnects_exhaust_reconnect_budget_and_report_all_gaps() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [78; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let identity = Identity {
         changed: Cell::new(false),
         probes: Cell::new(0),
@@ -438,7 +438,7 @@ fn repeated_disconnects_exhaust_reconnect_budget_and_report_all_gaps() {
 #[test]
 fn invalid_limits_and_expired_deadlines_fail_before_identity_or_connection() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [79; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let identity = Identity {
         changed: Cell::new(false),
         probes: Cell::new(0),
@@ -519,7 +519,7 @@ fn signed_resume_backfills_messages_deduplicates_live_and_rejects_scope_changes(
         }
     }
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [76; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let config = Config::default();
     let instance = instance();
     let backend = History {

@@ -6,8 +6,7 @@ pub(super) fn guard_start(store: &Store, instance: &Instance, deadline: Instant)
     if !crate::napcat::runtime::version_intent::has_pending(store, instance)? {
         return Ok(());
     }
-    let credentials = SystemCredentials::new(store.root())?;
-    let references = References::existing(store, &credentials)?;
+    let references = References::for_store(store);
     crate::core::deadline::check(deadline)?;
     crate::napcat::runtime::version_intent::guard_start(
         store,
@@ -135,7 +134,7 @@ fn execute(
         inspect(store, release, deadline)?;
     }
     let credentials = SystemCredentials::new(store.root())?;
-    let references = References::existing(store, &credentials)?;
+    let references = References::for_store(store);
     let release = match release {
         Some(release) => release,
         None => {

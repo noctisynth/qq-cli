@@ -88,8 +88,7 @@ impl Context {
                         .iter()
                         .find(|i| i.id == instance.installation_id)
                         .ok_or_else(mismatch)?;
-                    let refs =
-                        crate::storage::references::References::existing(store, credentials)?;
+                    let refs = crate::storage::references::References::for_store(store);
                     let tx = store.transaction(deadline)?;
                     let service = crate::napcat::runtime::run_job::discover_registered(
                         &tx,
@@ -122,6 +121,7 @@ impl Context {
         crate::core::deadline::check(deadline)?;
         #[cfg(windows)]
         {
+            let _ = credentials;
             let recorded =
                 crate::napcat::runtime::run_job::has_record(store, &instance.id, &instance.run_id)?;
             if recorded {
@@ -136,7 +136,7 @@ impl Context {
                             4,
                         )
                     })?;
-                let refs = crate::storage::references::References::existing(store, credentials)?;
+                let refs = crate::storage::references::References::for_store(store);
                 let service = crate::napcat::runtime::run_job::reopen_service(
                     store,
                     &refs,
@@ -165,7 +165,8 @@ impl Context {
                 .iter()
                 .find(|i| i.id == instance.installation_id)
                 .ok_or_else(mismatch)?;
-            let refs = crate::storage::references::References::existing(store, credentials)?;
+            let _ = credentials;
+            let refs = crate::storage::references::References::for_store(store);
             let tx = store.transaction(deadline)?;
             let service = crate::napcat::runtime::macos::run::reopen_service(
                 &tx,

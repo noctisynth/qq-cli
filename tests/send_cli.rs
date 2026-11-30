@@ -184,12 +184,7 @@ fn write_flow(reply: bool) {
                 },
             );
             let token = if reply {
-                let refs = qq_cli::storage::references::References::open(
-                    &store,
-                    &credentials.0,
-                    Instant::now() + Duration::from_secs(3),
-                )
-                .unwrap();
+                let refs = qq_cli::storage::references::References::for_store(&store);
                 refs.issue(
                     "m1",
                     &qq_cli::messaging::message::Locator {

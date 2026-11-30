@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    cell::Cell,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(10)
 }
@@ -19,7 +16,7 @@ fn target(key: &Key) -> Target {
 fn signed_exact_records_are_idempotent_and_never_downgrade_to_windows_or_a_new_key() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [83; 32]);
+    let refs = References::new(store.root().join("references"));
     let key = Key::current().unwrap();
     assert!(!supported(&store, &refs, &key).unwrap());
     assert!(!store.root().exists());
@@ -60,43 +57,13 @@ fn signed_exact_records_are_idempotent_and_never_downgrade_to_windows_or_a_new_k
     )
     .unwrap();
     assert!(refs.get::<Record>("k1", &pointer.reference).is_err());
-    let wrong = References::with_key(store.root().join("references"), [84; 32]);
-    assert!(supported(&store, &wrong, &key).is_err());
     drop(tx);
-    // A surviving index alone must prevent replacing a lost signing authority.
-    std::fs::remove_dir_all(store.root().join("references")).unwrap();
-    struct Missing(Cell<usize>);
-    impl crate::storage::credentials::Credentials for Missing {
-        fn get(&self, _: &str) -> Result<String> {
-            Err(AppError::new(
-                "CREDENTIAL_NOT_FOUND",
-                "Synthetic key absent",
-                4,
-            ))
-        }
-        fn set(&self, _: &str, _: &str) -> Result<()> {
-            self.0.set(self.0.get() + 1);
-            Ok(())
-        }
-        fn delete(&self, _: &str) -> Result<()> {
-            panic!("no deletion")
-        }
-    }
-    let missing = Missing(Cell::new(0));
-    assert_eq!(
-        References::open(&store, &missing, deadline())
-            .err()
-            .unwrap()
-            .code,
-        "SIGNING_KEY_REQUIRED"
-    );
-    assert_eq!(missing.0.get(), 0);
 }
 #[test]
 fn unknown_entries_and_corruption_are_preserved_and_block_new_evidence() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let refs = References::with_key(store.root().join("references"), [85; 32]);
+    let refs = References::new(store.root().join("references"));
     let key = Key::current().unwrap();
     let tx = store.transaction(deadline()).unwrap();
     private_dir(&store.root().join(DIRECTORY)).unwrap();

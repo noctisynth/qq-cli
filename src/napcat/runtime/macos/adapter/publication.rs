@@ -1,7 +1,8 @@
 use super::{BRIDGE_SOURCE, ENTRY_SOURCE, Prepared};
-use crate::core::error::Result;
-use crate::storage::state::durable;
+use crate::core::error::{AppError, Result};
+use crate::storage::state::{private_dir, reject_links, restrict_private};
 use sha2::{Digest, Sha256};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Deterministic original assets, before publication. No filesystem observation
@@ -52,11 +53,55 @@ impl AdapterPlan {
         &self.entry
     }
     pub fn publish(&self, guard: impl Fn() -> Result<()>) -> Result<PathBuf> {
-        durable::publish_files_new(&self.parent, &self.digest, &files(&self.main), guard)
-            .map(|directory| directory.join("main.cjs"))
+        guard()?;
+        private_dir(&self.parent)?;
+        let destination = self.parent.join(&self.digest);
+        reject_links(&destination)?;
+        if destination.exists() {
+            return Err(AppError::storage());
+        }
+        let stage = tempfile::Builder::new()
+            .prefix("adapter-")
+            .tempdir_in(&self.parent)
+            .map_err(|_| AppError::storage())?;
+        restrict_private(stage.path())?;
+        for (name, bytes) in files(&self.main) {
+            let file_path = stage.path().join(name);
+            fs::write(&file_path, bytes).map_err(|_| AppError::storage())?;
+            restrict_private(&file_path)?;
+        }
+        guard()?;
+        fs::rename(stage.path(), &destination).map_err(|_| AppError::storage())?;
+        let _ = stage.keep();
+        guard()?;
+        Ok(destination.join("main.cjs"))
     }
     pub fn verify(&self) -> Result<PathBuf> {
-        durable::verify_files(&self.parent.join(&self.digest), &files(&self.main))?;
+        let dir = self.parent.join(&self.digest);
+        reject_links(&dir)?;
+        let expected = files(&self.main);
+        let entries = fs::read_dir(&dir)
+            .map_err(|_| AppError::storage())?
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(|_| AppError::storage())?;
+        if entries.len() != expected.len() {
+            return Err(AppError::storage());
+        }
+        for (name, bytes) in expected {
+            let path = dir.join(name);
+            reject_links(&path)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let meta = fs::symlink_metadata(&path).map_err(|_| AppError::storage())?;
+                if !meta.is_file() || meta.nlink() != 1 || (meta.mode() & 0o777) != 0o600 {
+                    return Err(AppError::storage());
+                }
+            }
+            if fs::read(&path).map_err(|_| AppError::storage())? != bytes {
+                return Err(AppError::storage());
+            }
+        }
         Ok(self.entry.clone())
     }
 }

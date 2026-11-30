@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn continuous_replay_window_stays_fresh_after_a_day_without_growing_identifiers() {
         let tmp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(tmp.path().join("refs"), [77; 32]);
+        let refs = References::new(tmp.path().join("refs"));
         let mut original = state();
         original.since = now() - 86_401;
         for n in 0..300 {
@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn checkpoint_binds_identity_run_target_age_and_bounded_body_free_ids() {
         let tmp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(tmp.path().join("refs"), [77; 32]);
+        let refs = References::new(tmp.path().join("refs"));
         let mut original = state();
         for n in 0..300 {
             original.remember(format!("{n:064x}"));

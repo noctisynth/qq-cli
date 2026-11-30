@@ -67,7 +67,7 @@ impl Backend for Fake {
 #[test]
 fn public_read_schemas_validate_actual_gets_collections_and_pagination_constraints() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [84; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let backend = Fake::new();
     let config = Config::default();
     let instance = instance();
@@ -169,7 +169,7 @@ fn instance() -> Instance {
 #[test]
 fn a_normal_full_page_succeeds_and_cursor_restores_filter_without_body_storage() {
     let temp = tempfile::tempdir().unwrap();
-    let references = References::with_key(temp.path().join("references"), [42; 32]);
+    let references = References::new(temp.path().join("references"));
     let backend = Fake::new();
     let config = Config::default();
     let instance = instance();
@@ -194,7 +194,7 @@ fn a_normal_full_page_succeeds_and_cursor_restores_filter_without_body_storage()
     assert_eq!(page["data"][0]["userId"], "10001");
     assert_eq!(page["pageInfo"]["complete"], false);
     let cursor = page["pageInfo"]["nextCursor"].as_str().unwrap();
-    assert!(cursor.len() < 80, "opaque handles should be compact");
+    assert!(cursor.starts_with("c1.") && cursor.len() < 1024);
     let command = Cli::try_parse_from([
         "qq-cli", "contact", "list", "--cursor", cursor, "--limit", "1",
     ])
@@ -214,17 +214,14 @@ fn a_normal_full_page_succeeds_and_cursor_restores_filter_without_body_storage()
     let next = serde_json::to_value(next).unwrap();
     assert_eq!(next["data"][0]["userId"], "10002");
     assert_eq!(next["pageInfo"]["complete"], true);
-    for file in std::fs::read_dir(temp.path().join("references")).unwrap() {
-        let metadata = std::fs::read_to_string(file.unwrap().path()).unwrap();
-        assert!(!metadata.contains("Sample One"));
-        assert!(!metadata.contains("Sample Two"));
-    }
+    // Self-contained public cursors do not write unbounded files to disk.
+    assert!(!temp.path().join("references").exists());
 }
 
 #[test]
 fn recent_filter_does_not_expand_into_contacts_or_groups() {
     let temp = tempfile::tempdir().unwrap();
-    let references = References::with_key(temp.path().join("references"), [42; 32]);
+    let references = References::new(temp.path().join("references"));
     let backend = Fake::new();
     let config = Config::default();
     let instance = instance();
@@ -258,7 +255,7 @@ fn recent_filter_does_not_expand_into_contacts_or_groups() {
 #[test]
 fn policy_wrong_account_and_mid_read_account_changes_fail_closed() {
     let temp = tempfile::tempdir().unwrap();
-    let references = References::with_key(temp.path().join("references"), [42; 32]);
+    let references = References::new(temp.path().join("references"));
     let command = Cli::try_parse_from(["qq-cli", "contact", "list"]).unwrap();
     let mut config = Config::default();
     config.permissions.read = false;
@@ -311,24 +308,21 @@ fn policy_wrong_account_and_mid_read_account_changes_fail_closed() {
 }
 
 #[test]
-fn references_detect_metadata_tampering_and_cross_state_handles() {
+fn references_are_self_contained_for_public_handles_and_reject_malformed_tokens() {
     let temp = tempfile::tempdir().unwrap();
     let directory = temp.path().join("references");
-    let references = References::with_key(directory.clone(), [42; 32]);
+    let references = References::new(directory.clone());
     let token = references
         .issue("m1", &json!({"account":"10001","id":"-123"}))
         .unwrap();
+    assert!(!directory.exists(), "m1 handles must not create disk files");
     assert_eq!(references.get::<Value>("m1", &token).unwrap()["id"], "-123");
-    let foreign = References::with_key(directory.clone(), [43; 32]);
-    assert!(foreign.get::<Value>("m1", &token).is_err());
-    let path = std::fs::read_dir(directory)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    std::fs::write(path, b"{\"account\":\"10002\",\"id\":\"-123\"}").unwrap();
-    assert!(references.get::<Value>("m1", &token).is_err());
+    assert!(references.get::<Value>("f1", &token).is_err());
+    assert!(
+        references
+            .get::<Value>("m1", "m1.not-valid-base64!!!")
+            .is_err()
+    );
     assert!(references.get::<Value>("m1", "m1.../escape").is_err());
 }
 
@@ -336,7 +330,7 @@ fn references_detect_metadata_tampering_and_cross_state_handles() {
 fn collection_cursor_keeps_pre_migration_canonical_snapshot_identity() {
     use sha2::Digest;
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [84; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let backend = Fake::new();
     let config = Config::default();
     let instance = instance();

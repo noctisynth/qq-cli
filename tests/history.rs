@@ -148,7 +148,7 @@ fn history_transport_fallback_keeps_anchor_and_counts_failed_attempts_in_budget(
     }
     for mode in ["recover", "exhausted", "budget", "auth"] {
         let temp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(temp.path().join("refs"), [59; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let backend = Flaky {
             base: Fake {
                 calls: RefCell::new(vec![]),
@@ -262,7 +262,7 @@ fn history_transport_fallback_keeps_anchor_and_counts_failed_attempts_in_budget(
 fn private_and_group_history_resume_without_duplicates_or_bodies_in_state() {
     for private in [false, true] {
         let temp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(temp.path().join("refs"), [51; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let backend = Fake {
             calls: RefCell::new(vec![]),
             private,
@@ -328,20 +328,14 @@ fn private_and_group_history_resume_without_duplicates_or_bodies_in_state() {
         assert_eq!(third["data"][0]["id"], "1");
         assert_eq!(third["pageInfo"]["complete"], true);
         assert_eq!(third["pageInfo"]["stopReason"], "backend_end");
-        for file in std::fs::read_dir(temp.path().join("refs")).unwrap() {
-            assert!(
-                !std::fs::read_to_string(file.unwrap().path())
-                    .unwrap()
-                    .contains("sample ")
-            );
-        }
+        assert!(!temp.path().join("refs").exists());
     }
 }
 
 #[test]
 fn search_restores_query_and_filters_time_without_claiming_full_archive() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [52; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let backend = Fake {
         calls: RefCell::new(vec![]),
         private: false,
@@ -404,7 +398,7 @@ fn rejection_no_progress_and_scan_budget_are_explicit_partial_results() {
         (false, false, 2, "scan_limit"),
     ] {
         let temp = tempfile::tempdir().unwrap();
-        let refs = References::with_key(temp.path().join("refs"), [53; 32]);
+        let refs = References::new(temp.path().join("refs"));
         let backend = Fake {
             calls: RefCell::new(vec![]),
             private: false,
@@ -443,7 +437,7 @@ fn rejection_no_progress_and_scan_budget_are_explicit_partial_results() {
 #[test]
 fn continuation_rejects_conflicts_and_restart_before_reading_domain_data() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [54; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let backend = Fake {
         calls: RefCell::new(vec![]),
         private: false,
@@ -541,7 +535,7 @@ fn export_args(path: &std::path::Path, resume: bool) -> ExportArgs {
 #[test]
 fn export_atomic_checkpoints_resume_without_duplicates_and_stdout_has_no_bodies() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [71; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let output = temp.path().join("messages.ndjson");
     let backend = Fake {
         calls: RefCell::new(vec![]),
@@ -593,19 +587,13 @@ fn export_atomic_checkpoints_resume_without_duplicates_and_stdout_has_no_bodies(
     );
     qq_cli::messaging::export::execute(&export_args(&output, true), &session, &refs).unwrap();
     assert_eq!(std::fs::read_to_string(output).unwrap(), contents);
-    for file in std::fs::read_dir(temp.path().join("refs")).unwrap() {
-        assert!(
-            !std::fs::read_to_string(file.unwrap().path())
-                .unwrap()
-                .contains("sample ")
-        );
-    }
+    assert!(!temp.path().join("refs").exists());
 }
 
 #[test]
 fn export_rejects_overwrite_query_conflict_restart_and_modified_body_before_domain_reads() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [72; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let output = temp.path().join("messages.ndjson");
     let backend = Fake {
         calls: RefCell::new(vec![]),
@@ -672,7 +660,7 @@ fn export_rejects_overwrite_query_conflict_restart_and_modified_body_before_doma
 #[test]
 fn export_checkpoint_is_state_bound_and_permission_denial_keeps_the_previous_output() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [73; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let output = temp.path().join("messages.ndjson");
     let backend = Fake {
         calls: RefCell::new(vec![]),
@@ -690,14 +678,13 @@ fn export_checkpoint_is_state_bound_and_permission_denial_keeps_the_previous_out
     };
     qq_cli::messaging::export::execute(&export_args(&output, false), &session, &refs).unwrap();
     let before = std::fs::read(&output).unwrap();
-    let foreign = References::with_key(temp.path().join("refs"), [74; 32]);
     assert_eq!(
-        qq_cli::messaging::export::inferred_instance(&export_args(&output, true), &foreign)
-            .err()
+        qq_cli::messaging::export::inferred_instance(&export_args(&output, true), &refs)
             .unwrap()
-            .code,
-        "REFERENCE_INVALID"
+            .as_deref(),
+        Some("instance-example")
     );
+    assert!(!temp.path().join("refs").exists());
     config.permissions.read = false;
     let session = Session {
         backend: &backend,
@@ -719,7 +706,7 @@ fn export_checkpoint_is_state_bound_and_permission_denial_keeps_the_previous_out
 fn export_directory_lock_has_a_deadline_and_never_overwrites_a_foreign_marker() {
     use std::time::Duration;
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [75; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let output = temp.path().join("messages.ndjson");
     let backend = Fake {
         calls: RefCell::new(vec![]),
@@ -770,7 +757,7 @@ fn export_directory_lock_has_a_deadline_and_never_overwrites_a_foreign_marker() 
 #[test]
 fn partial_export_persists_a_resumable_checkpoint_without_repeating_written_messages() {
     let temp = tempfile::tempdir().unwrap();
-    let refs = References::with_key(temp.path().join("refs"), [76; 32]);
+    let refs = References::new(temp.path().join("refs"));
     let output = temp.path().join("messages.ndjson");
     let backend = Fake {
         calls: RefCell::new(vec![]),
@@ -853,7 +840,7 @@ fn inclusive_anchor_boundary_requires_exact_identity_with_distinct_sequence() {
     for private in [true, false] {
         for mismatch in [true, false] {
             let temp = tempfile::tempdir().unwrap();
-            let refs = References::with_key(temp.path().join("refs"), [79; 32]);
+            let refs = References::new(temp.path().join("refs"));
             let backend = Inclusive {
                 base: Fake {
                     calls: RefCell::new(vec![]),

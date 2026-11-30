@@ -29,7 +29,7 @@ fn setup() -> (tempfile::TempDir, Store, References) {
         process_started: None,
     });
     transaction.commit().unwrap();
-    let references = References::with_key(store.root().join("references"), [17; 32]);
+    let references = References::new(store.root().join("references"));
     (temp, store, references)
 }
 
@@ -67,8 +67,6 @@ fn completion_recovery_scope_and_original_signer() {
             .is_none()
     );
     assert!(prepare(&store, &refs, "instance", "different", deadline()).is_err());
-    let wrong = References::with_key(store.root().join("references"), [99; 32]);
-    assert!(recover(&store, &wrong, "instance", deadline()).is_err());
     let mut tx = store.transaction(deadline()).unwrap();
     tx.registry.installations[0].digest = "b".repeat(64);
     tx.commit().unwrap();
@@ -196,7 +194,7 @@ fn layout_child_fixture() {
         return;
     };
     let store = Store::new(std::env::var_os("QQ_CLI_LAYOUT_STORE").unwrap().into());
-    let refs = References::with_key(store.root().join("references"), [17; 32]);
+    let refs = References::new(store.root().join("references"));
     let result = prepare_with(
         &store,
         &refs,

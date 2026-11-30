@@ -1,104 +1,78 @@
+use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hmac::{Hmac, Mac};
 use serde::{Serialize, de::DeserializeOwned};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 use crate::core::error::{AppError, Result};
 use crate::storage::config::read_json;
-use crate::storage::credentials::Credentials;
 use crate::storage::state::{Store, private_dir, reject_links};
 
-/// Compact authenticated handles. Callers store locator metadata, never message bodies.
+const MAX_WATCH_CHECKPOINTS: usize = 64;
+const WATCH_CHECKPOINT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Handle issuer/resolver for CLI tokens and internal runtime records.
+///
+/// - Public locator/cursor handles (`m1`, `f1`, `c1`, `h1`, `e1`) are self-contained
+///   base64url JSON tokens (`<kind>.<base64url>`) and create zero files on disk.
+/// - Watch checkpoints (`w1`) are stored as plain JSON files with bounded retention
+///   (at most 64 files / 24h TTL) to keep `--resume` tokens compact.
+/// - Internal runtime records are plain JSON files under `references/` without HMAC signing.
 pub struct References {
     directory: PathBuf,
-    key: [u8; 32],
 }
 
 impl References {
-    /// A keyed canonical fingerprint, never a stored copy of API parameters or secrets.
+    pub fn for_store(store: &Store) -> Self {
+        Self::new(store.root().join("references"))
+    }
+
+    pub fn new(directory: PathBuf) -> Self {
+        Self { directory }
+    }
+
+    /// Deterministic SHA-256 fingerprint of API parameters (never stores raw inputs or secrets).
     pub fn api_fingerprint(&self, value: &serde_json::Value) -> Result<String> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).map_err(|_| AppError::storage())?;
-        mac.update(b"qq-cli-api-params-v1:");
-        mac.update(&serde_json::to_vec(value).map_err(|_| AppError::invalid())?);
-        Ok(mac
-            .finalize()
-            .into_bytes()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect())
+        let mut hasher = Sha256::new();
+        hasher.update(b"qq-cli-api-params-v1:");
+        hasher.update(serde_json::to_vec(value).map_err(|_| AppError::invalid())?);
+        Ok(format!("{:x}", hasher.finalize()))
     }
-    /// Load an established signing key without creating state or provisioning credentials.
-    pub fn existing(store: &Store, credentials: &impl Credentials) -> Result<Self> {
-        let encoded = credentials.get("reference-signing-key")?;
-        let key: [u8; 32] = URL_SAFE_NO_PAD
-            .decode(encoded)
-            .map_err(|_| AppError::storage())?
-            .try_into()
-            .map_err(|_| AppError::storage())?;
-        Ok(Self::with_key(store.root().join("references"), key))
-    }
-    pub fn open(store: &Store, credentials: &impl Credentials, deadline: Instant) -> Result<Self> {
-        let _transaction = store.transaction(deadline)?;
-        let key = match credentials.get("reference-signing-key") {
-            Ok(encoded) => URL_SAFE_NO_PAD
-                .decode(encoded)
-                .map_err(|_| AppError::storage())?,
-            Err(error) if error.code == "CREDENTIAL_NOT_FOUND" => {
-                if signing_material_exists(store)? {
-                    return Err(AppError::new(
-                        "SIGNING_KEY_REQUIRED",
-                        "Existing signed state requires its original private signing key; no replacement was created.",
-                        4,
-                    ));
-                }
-                let mut key = [0_u8; 32];
-                getrandom::fill(&mut key).map_err(|_| AppError::storage())?;
-                credentials.set("reference-signing-key", &URL_SAFE_NO_PAD.encode(key))?;
-                key.to_vec()
-            }
-            Err(error) => return Err(error),
-        };
-        let key: [u8; 32] = key.try_into().map_err(|_| AppError::storage())?;
-        Ok(Self::with_key(store.root().join("references"), key))
-    }
-    pub fn with_key(directory: PathBuf, key: [u8; 32]) -> Self {
-        Self { directory, key }
-    }
+
     pub fn issue<T: Serialize>(&self, kind: &str, value: &T) -> Result<String> {
         validate_kind(kind)?;
-        private_dir(&self.directory)?;
         let bytes = serde_json::to_vec(value).map_err(|_| AppError::storage())?;
         if bytes.len() > reference_limit(kind) {
             return Err(AppError::storage());
         }
+        if is_inline_kind(kind) {
+            return Ok(format!("{kind}.{}", URL_SAFE_NO_PAD.encode(&bytes)));
+        }
+        private_dir(&self.directory)?;
+        if kind == "w1" {
+            prune_watch_checkpoints(&self.directory);
+        }
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| AppError::storage())?;
         let nonce = URL_SAFE_NO_PAD.encode(nonce);
-        let prefix = format!("{kind}.{nonce}");
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).map_err(|_| AppError::storage())?;
-        mac.update(prefix.as_bytes());
-        mac.update(&bytes);
-        let tag = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        let directory = crate::storage::state::durable::Directory::open(&self.directory)?;
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        let mut file = directory.create_new(&format!("{prefix}.json"))?;
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        let path = self.directory.join(format!("{prefix}.json"));
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        let mut file = std::fs::File::create_new(path).map_err(|_| AppError::storage())?;
+        let token = format!("{kind}.{nonce}");
+        let path = self.directory.join(format!("{token}.json"));
+        let mut file = fs::File::create_new(&path).map_err(|_| AppError::storage())?;
         file.write_all(&bytes)
             .and_then(|_| file.sync_all())
             .map_err(|_| AppError::storage())?;
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        directory.sync_publication(&file)?;
-        Ok(format!("{prefix}.{tag}"))
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(token)
     }
+
     pub fn get<T: DeserializeOwned>(&self, kind: &str, token: &str) -> Result<T> {
         validate_kind(kind)?;
         let bad = || {
@@ -108,11 +82,27 @@ impl References {
                 2,
             )
         };
+        if is_inline_kind(kind) {
+            let Some((prefix, payload)) = token.split_once('.') else {
+                return Err(bad());
+            };
+            if prefix != kind || payload.is_empty() || payload.contains('.') {
+                return Err(bad());
+            }
+            if payload.len() > 16 * 1024 {
+                return Err(bad());
+            }
+            let bytes = URL_SAFE_NO_PAD.decode(payload).map_err(|_| bad())?;
+            if bytes.len() > reference_limit(kind) {
+                return Err(bad());
+            }
+            return serde_json::from_slice(&bytes).map_err(|_| bad());
+        }
         if token.len() > 128 {
             return Err(bad());
         }
         let parts = token.split('.').collect::<Vec<_>>();
-        if parts.len() != 3 || parts[0] != kind {
+        if parts.len() != 2 || parts[0] != kind {
             return Err(bad());
         }
         if URL_SAFE_NO_PAD
@@ -122,14 +112,11 @@ impl References {
         {
             return Err(bad());
         }
-        let tag = URL_SAFE_NO_PAD.decode(parts[2]).map_err(|_| bad())?;
-        let prefix = format!("{}.{}", parts[0], parts[1]);
-        let path = self.directory.join(format!("{prefix}.json"));
+        let path = self.directory.join(format!("{token}.json"));
         reject_links(&path)?;
-        // Read a JSON byte array indirectly only after a bounded file read.
         let bytes = {
             use std::io::Read;
-            let file = std::fs::File::open(&path).map_err(|_| bad())?;
+            let file = fs::File::open(&path).map_err(|_| bad())?;
             let mut bytes = Vec::new();
             file.take(reference_limit(kind) as u64 + 1)
                 .read_to_end(&mut bytes)
@@ -139,64 +126,45 @@ impl References {
             }
             bytes
         };
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).map_err(|_| bad())?;
-        mac.update(prefix.as_bytes());
-        mac.update(&bytes);
-        mac.verify_slice(&tag).map_err(|_| bad())?;
         serde_json::from_slice(&bytes).map_err(|_| bad())
     }
 }
 
-fn signing_material_exists(store: &Store) -> Result<bool> {
-    if !store.read()?.maintenance_intents.is_empty() {
-        return Ok(true);
-    }
-    for name in [
-        "references",
-        "run-jobs",
-        "macos-runs",
-        "macos-stops",
-        "macos-compatibility",
-        "macos-deployments",
-        "macos-layouts",
-        "macos-materials",
-        "macos-mounts",
-        "instance-creations",
-        "instance-stops",
-        "instance-removals",
-        "run-transitions",
-        "run-origins",
-        "version-maintenance",
-        "automatic-start",
-        "retentions",
-        "start-runs",
-        "start-requests",
-        "runtimes",
-        "runtime-preparations",
-        "installations",
-        "installation-operations",
-        "compatibility-evidence",
-        "attachments",
-        "attachment-removals",
-    ] {
-        let path = store.root().join(name);
-        reject_links(&path)?;
-        match std::fs::read_dir(path) {
-            Ok(mut entries) => {
-                if entries
-                    .next()
-                    .transpose()
-                    .map_err(|_| AppError::storage())?
-                    .is_some()
-                {
-                    return Ok(true);
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-            Err(_) => return Err(AppError::storage()),
+fn is_inline_kind(kind: &str) -> bool {
+    matches!(kind, "m1" | "f1" | "c1" | "h1" | "e1")
+}
+
+fn prune_watch_checkpoints(directory: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with("w1.") || !name.ends_with(".json") {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        if now.duration_since(modified).unwrap_or_default() > WATCH_CHECKPOINT_TTL {
+            let _ = fs::remove_file(entry.path());
+        } else {
+            files.push((modified, entry.path()));
         }
     }
-    Ok(false)
+    if files.len() >= MAX_WATCH_CHECKPOINTS {
+        files.sort_by_key(|(modified, _)| *modified);
+        let remove_count = files.len() + 1 - MAX_WATCH_CHECKPOINTS;
+        for (_, path) in files.into_iter().take(remove_count) {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 fn validate_kind(kind: &str) -> Result<()> {
@@ -249,12 +217,37 @@ fn reference_limit(kind: &str) -> usize {
 }
 
 /// For private checkpoints that are not exposed as public handles.
-pub fn checkpoint<T: DeserializeOwned>(path: &std::path::Path) -> Result<T> {
+pub fn checkpoint<T: DeserializeOwned>(path: &Path) -> Result<T> {
     reject_links(path)?;
     read_json(path, 64 * 1024)
 }
 
 #[cfg(test)]
-mod maintenance_tests;
-#[cfg(test)]
-mod signing_tests;
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn inline_handles_avoid_disk_and_watch_checkpoints_stay_bounded() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("references");
+        let refs = References::new(dir.clone());
+        for kind in ["m1", "f1", "c1", "h1", "e1"] {
+            let token = refs.issue(kind, &json!({"k": kind})).unwrap();
+            assert!(!dir.exists(), "inline kind {kind} must not create files");
+            let back: serde_json::Value = refs.get(kind, &token).unwrap();
+            assert_eq!(back["k"], kind);
+        }
+        let mut last = String::new();
+        for i in 0..70 {
+            last = refs.issue("w1", &json!({"n": i})).unwrap();
+        }
+        let count = fs::read_dir(&dir).unwrap().count();
+        assert!(
+            count <= MAX_WATCH_CHECKPOINTS,
+            "watch checkpoints should be bounded, got {count}"
+        );
+        let back: serde_json::Value = refs.get("w1", &last).unwrap();
+        assert_eq!(back["n"], 69);
+    }
+}
