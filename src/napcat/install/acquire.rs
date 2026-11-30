@@ -71,7 +71,11 @@ fn open(release: &Release, from: Option<&Path>, deadline: Instant) -> Result<Box
         reject_links(path)?;
         let file = File::open(path).map_err(|_| unavailable())?;
         let metadata = file.metadata().map_err(|_| unavailable())?;
-        if !metadata.is_file() || metadata.len() != release.archive.bytes {
+        let valid_size = match release.archive.bytes {
+            Some(expected) => metadata.len() == expected,
+            None => metadata.len() > 0 && metadata.len() <= 64 * 1024 * 1024,
+        };
+        if !metadata.is_file() || !valid_size {
             return Err(unavailable());
         }
         return Ok(Box::new(file));
@@ -91,7 +95,7 @@ fn download(release: &Release, deadline: Instant) -> Result<Response> {
         .connect_timeout(remaining.min(std::time::Duration::from_secs(5)))
         .build()
         .map_err(|_| unavailable())?;
-    let mut url = Url::parse(release.url).map_err(|_| unavailable())?;
+    let mut url = Url::parse(&release.url).map_err(|_| unavailable())?;
     validate_url(&url, true)?;
     for hop in 0..=3 {
         let remaining = deadline
@@ -115,10 +119,15 @@ fn download(release: &Release, deadline: Instant) -> Result<Response> {
             validate_url(&url, false)?;
             continue;
         }
-        if response.status() != reqwest::StatusCode::OK
-            || response
+        let invalid_length =
+            response
                 .content_length()
-                .is_some_and(|size| size != release.archive.bytes)
+                .is_some_and(|size| match release.archive.bytes {
+                    Some(expected) => size != expected,
+                    None => size == 0 || size > 64 * 1024 * 1024,
+                });
+        if response.status() != reqwest::StatusCode::OK
+            || invalid_length
             || response
                 .headers()
                 .get(CONTENT_ENCODING)

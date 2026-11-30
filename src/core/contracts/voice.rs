@@ -52,7 +52,8 @@ pub struct TextResult {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Transcript {
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: Outcome,
     pub deduplicated: bool,
     pub conversation: crate::core::domain::Conversation,

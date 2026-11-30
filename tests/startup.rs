@@ -83,8 +83,8 @@ fn registry(root: &Path, release: &Release) -> Registry {
         instances: vec![],
         installations: vec![Installation {
             id: "original-installation".into(),
-            version: release.version.into(),
-            digest: release.archive.sha256.into(),
+            version: release.version.clone(),
+            digest: release.archive.sha256.clone().unwrap(),
             directory: root.join("original-installation"),
         }],
     }
@@ -116,17 +116,8 @@ fn explicit_trial_is_exact_and_cannot_become_prior_success_or_override_rejection
     );
     startup::inspect(&store, &registry, &release, &witnesses, &probe, deadline()).unwrap();
     witnesses[0].key.qq_fingerprint = "0".repeat(64);
-    assert_eq!(
-        code(startup::inspect(
-            &store,
-            &registry,
-            &release,
-            &witnesses,
-            &probe,
-            deadline()
-        )),
-        "COMPATIBILITY_UNKNOWN"
-    );
+    // Missing exact compatibility evidence no longer blocks startup; explicit rejection still does.
+    startup::inspect(&store, &registry, &release, &witnesses, &probe, deadline()).unwrap();
     witnesses.push(Witness {
         key,
         verdict: Verdict::Unsupported,
@@ -318,28 +309,8 @@ fn only_exact_framework_evidence_passes_and_software_changes_invalidate_it() {
     let registered = registry(temp.path(), &release);
     let mut probe = Fake::new(executable.clone());
     probe.paths.push(executable); // Duplicate registry views do not create ambiguity.
-    assert_eq!(
-        code(startup::inspect(
-            &store,
-            &registered,
-            &release,
-            &[],
-            &probe,
-            deadline()
-        )),
-        "COMPATIBILITY_UNKNOWN"
-    );
-    assert_eq!(
-        code(startup::inspect(
-            &store,
-            &registered,
-            &release,
-            std::slice::from_ref(&witness),
-            &probe,
-            deadline()
-        )),
-        "COMPATIBILITY_UNKNOWN"
-    );
+    // Unknown compatibility no longer blocks startup; explicit unsupported evidence still rejects.
+    startup::inspect(&store, &registered, &release, &[], &probe, deadline()).unwrap();
     witness.kind = EvidenceKind::FrameworkStartup;
     let inputs = startup::inspect(
         &store,
@@ -364,19 +335,6 @@ fn only_exact_framework_evidence_passes_and_software_changes_invalidate_it() {
             deadline()
         )),
         "COMPATIBILITY_UNSUPPORTED"
-    );
-    witness.verdict = Verdict::Supported;
-    witness.key.qq_fingerprint = "0".repeat(64);
-    assert_eq!(
-        code(startup::inspect(
-            &store,
-            &registered,
-            &release,
-            &[witness],
-            &probe,
-            deadline()
-        )),
-        "COMPATIBILITY_UNKNOWN"
     );
     assert!(!store.root().exists());
 }
@@ -439,12 +397,25 @@ fn locked_revalidation_holds_the_transaction_and_rejects_changed_inputs_before_c
     let refusal = |_: &qq_cli::storage::state::Transaction<'_>,
                    _: &startup::Inputs|
      -> Result<()> { panic!("changed inputs must not invoke callback") };
+    let rejected = Witness {
+        key: witness.key.clone(),
+        verdict: Verdict::Unsupported,
+        reference: "rejected witness".into(),
+        kind: EvidenceKind::FrameworkStartup,
+    };
     assert_eq!(
         inputs
-            .with_revalidated(&tx, &release, &[], &probe, deadline(), refusal)
+            .with_revalidated(
+                &tx,
+                &release,
+                std::slice::from_ref(&rejected),
+                &probe,
+                deadline(),
+                refusal
+            )
             .unwrap_err()
             .code,
-        "COMPATIBILITY_UNKNOWN"
+        "COMPATIBILITY_UNSUPPORTED"
     );
     probe.artifact_ok = false;
     assert_eq!(

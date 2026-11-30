@@ -77,7 +77,8 @@ pub struct Receipt {
     pub source_messages: Option<usize>,
     pub all_conversations: bool,
     pub operation: Operation,
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: Outcome,
     pub deduplicated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

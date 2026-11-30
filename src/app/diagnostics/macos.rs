@@ -16,7 +16,8 @@ pub(super) fn inspect(
     deadline: Instant,
 ) -> Result<PlatformReport> {
     crate::core::deadline::check(deadline)?;
-    let supported_version = crate::napcat::runtime::macos::release::lookup(release.version).is_ok();
+    let supported_version =
+        crate::napcat::runtime::macos::release::lookup(&release.version).is_ok();
     let (state, code) = if !supported_version {
         (PreparationState::Unavailable, "VERSION_UNSUPPORTED")
     } else {
@@ -27,7 +28,7 @@ pub(super) fn inspect(
     };
     let available = !matches!(&state, PreparationState::Unavailable);
     let compatibility = if supported_version {
-        match assess(store, release.version) {
+        match assess(store, &release.version) {
             Ok(value) => value,
             Err(error) => Compatibility {
                 state: Verdict::Unknown,
@@ -44,7 +45,7 @@ pub(super) fn inspect(
             evidence: vec![],
         }
     };
-    let can_start = available && compatibility.state == Verdict::Supported;
+    let can_start = available && compatibility.state != Verdict::Unsupported;
     crate::core::deadline::check(deadline)?;
     Ok(PlatformReport {
         checks: vec![

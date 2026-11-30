@@ -66,7 +66,8 @@ pub enum Receipt {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Accepted {
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: AcceptedOutcome,
     pub cached: bool,
     pub receipt: Receipt,

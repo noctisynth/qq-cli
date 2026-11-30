@@ -6,13 +6,13 @@
 
 背景与决策见 [rfcs/0010-pragmatic-simplification.md](rfcs/0010-pragmatic-simplification.md)，对应目标规范见 [architecture.md](architecture.md)、[specs/cli.md](specs/cli.md)、[specs/runtime.md](specs/runtime.md)、[specs/macos-runtime.md](specs/macos-runtime.md) 与 [specs/release.md](specs/release.md)。
 
-- [ ] **Phase 1：解绑官僚门禁、修锁与清理开发脚本**
-  - 移除 `COMPATIBILITY_UNKNOWN` 硬拦截、`--verify-compatibility` 强制首启仪式与 `k1`/`k2` 本地实证门禁；`doctor` 保留只读诊断。
-  - `napcat install` 保留推荐版本校验，同时支持显式指定任意 GitHub Release 版本或本地 `--from <zip>`。
-  - `--request-id` 改为可选幂等键；修复 `src/requests/ledger.rs` 持有全局 `state.lock` 跨越网络调用的违例（写 `pending` 后释放短锁，写完后再短锁提交终态）。
-  - 删除 `scripts/check-architecture.ps1` 与 `scripts/check-contracts.ps1`；去掉 `scripts/check.ps1` / `scripts/check-macos.sh` 的全局 `-j1`（仅确有共享状态的测试局部串行）。
-  - 简化打包与安装器校验（`scripts/macos_release.py`、`scripts/install-macos.sh`、`scripts/release.psm1`），对 `skills/**` 改用目录规则校验而非多处逐文件硬编码。
-  - 清理 `Cargo.toml` 中冗余的 `=x.y.z` 精确小版本死锁；简化 `src/cli/rules.rs` 171 条附件组合 JSON Schema 展开与 `core/contracts/scalar.rs` 多余常量包装；清理本地未跟踪的 `artifacts/macos-*-validation/` 残留。
+- [x] **Phase 1：解绑官僚门禁、修锁与清理开发脚本**
+  - 移除 `COMPATIBILITY_UNKNOWN` 硬拦截、`--verify-compatibility` 强制首启仪式（保留隐藏兼容空参数）与 `k1`/`k2` 本地实证启动门禁；`doctor` 保持只读诊断且不再仅因 `unknown` 将 `canStart` 置为 `false`。
+  - `napcat install` 保留推荐版本（`v4.18.41` / `v4.18.38` / `v4.18.37`）SHA-256 校验，同时支持显式指定任意 semver GitHub Release 版本或本地 `--from <zip>`。
+  - `--request-id` 改为全量写命令与 `napcat start --new` 的可选幂等键；修复 `src/requests/ledger.rs` 持有全局 `state.lock` 跨越网络调用的违例（写 `pending` 后释放短锁，写完后再短锁提交终态）。
+  - 删除 `scripts/check-architecture.ps1` 与 `scripts/check-contracts.ps1`；去掉 `scripts/check.ps1` / `scripts/check-macos.sh` 的全局 `-j1` 与全局 `--test-threads=1`（macOS 仅对并发争抢 `hdiutil`/`sandbox-exec` 的少量单测局部串行，待 Phase 3 移除）。
+  - 简化打包与安装器校验（`scripts/macos_release.py`、`scripts/install-macos.sh`），对 `skills/qq-cli/**` 改用目录规则校验而非多处逐文件硬编码（Windows `scripts/release.psm1` 已按目录规则校验）。
+  - 清理 `Cargo.toml` 中冗余的 `=x.y.z` 精确小版本死锁；简化 `src/cli/rules.rs` 171 条附件组合 JSON Schema 展开（保留 `core/contracts/scalar.rs` 71 行以维持 `const: true/false` 契约派生）；清理本地未跟踪的 `artifacts/macos-*-validation/` 残留。
 - [ ] **Phase 2：移除本地状态 HMAC 签名与 26 目录状态机**
   - **待确认**：Phase 2 启动前与维护者最终确认 macOS 实例 token 存储——默认 `0600` 私有文件（彻底消除 ad-hoc 升级触发 Keychain 弹窗）还是保留可选 Keychain。
   - 取消 `storage/references.rs` 的 30 种 HMAC 前缀与 26 个状态目录，收敛为 `registry.json` + `instances/<id>/` + 常规 `tempfile` 原子替换；移除 `storage/state/durable.rs` 与拒绝系统路径符号链接（如 `/tmp`）的限制，移除 Windows `whoami.exe`/`icacls.exe` 外部进程调用。

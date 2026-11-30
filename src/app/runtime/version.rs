@@ -42,7 +42,7 @@ pub(in crate::app) fn execute(
     let release = crate::napcat::install::catalog::lookup(version)?;
     let instance = select(registered, cli.instance.as_deref())?;
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    crate::napcat::runtime::macos::release::lookup(release.version)?;
+    crate::napcat::runtime::macos::release::lookup(&release.version)?;
     let installations = registered
         .installations
         .iter()
@@ -55,12 +55,12 @@ pub(in crate::app) fn execute(
         [] => {
             let mut error = AppError::new(
                 "INSTALLATION_NOT_FOUND",
-                "Prepare the fixed target installation before version maintenance; no run was stopped by this call.",
+                "Prepare the target installation before version maintenance; no run was stopped by this call.",
                 4,
             );
             error.next_action = Some(Box::new(
                 crate::core::contracts::action::NextAction::Install {
-                    version: (release.version).to_owned(),
+                    version: release.version.clone(),
                 },
             ));
             return Err(error);

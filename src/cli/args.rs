@@ -298,8 +298,8 @@ pub enum NapcatCommand {
     Update {
         #[arg(long, value_name = "VERSION")]
         version: String,
-        /// Explicitly trial this exact target combination without claiming prior support.
-        #[arg(long)]
+        /// Deprecated no-op flag retained for CLI compatibility.
+        #[arg(long, hide = true)]
         verify_compatibility: bool,
         #[command(flatten)]
         #[serde(flatten)]
@@ -317,10 +317,10 @@ pub enum NapcatCommand {
 pub struct StartArgs {
     #[arg(long, value_name = "VERSION")]
     pub version: Option<String>,
-    #[arg(long, requires = "request_id")]
+    #[arg(long)]
     pub new: bool,
-    /// Explicitly trial an unverified exact combination in a new instance; does not mark it supported.
-    #[arg(long, requires = "new")]
+    /// Deprecated no-op flag retained for CLI compatibility.
+    #[arg(long, hide = true)]
     pub verify_compatibility: bool,
     /// Explicitly ask macOS Keychain to authorize this CLI; approve system dialogs yourself.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

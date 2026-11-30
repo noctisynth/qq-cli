@@ -873,3 +873,51 @@ fn reply_revalidates_its_target_only_for_a_new_attempt_and_cached_result_survive
     );
     assert_eq!(backend.writes.get(), 0);
 }
+
+#[test]
+fn unkeyed_writes_succeed_without_creating_ledger_records() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::new(temp.path().join("state"));
+    let refs = References::with_key(store.root().join("references"), [44; 32]);
+    let backend = fake("ok");
+    let config = Config::default();
+    let instance = Instance {
+        id: "one".into(),
+        installation_id: "install".into(),
+        endpoint: "http://127.0.0.1:3000/".into(),
+        ws_endpoint: None,
+        credential_key: "token".into(),
+        account: Some("10001".into()),
+        run_id: "run-1".into(),
+        state: "ready".into(),
+        process_id: None,
+        process_started: None,
+    };
+    let session = Session {
+        backend: &backend,
+        config: &config,
+        instance: &instance,
+        expected_version: "4.18.38",
+    };
+    let response = write::execute(
+        Plan {
+            conversation: Conversation::Group("20001".into()),
+            segments: vec![json!({"type":"text","data":{"text":"unkeyed hello"}})],
+            reply: None,
+            attachments: vec![],
+        },
+        None,
+        false,
+        &session,
+        &store,
+        Some(&refs),
+        deadline(),
+    )
+    .unwrap();
+    let value = serde_json::to_value(response).unwrap();
+    assert_eq!(value["ok"], true);
+    assert!(value["data"].get("requestId").is_none());
+    assert_eq!(value["data"]["cached"], false);
+    assert_eq!(backend.writes.get(), 1);
+    assert!(!store.root().join("requests").exists());
+}

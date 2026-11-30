@@ -112,7 +112,7 @@ fn crash_residue_becomes_unknown_and_cannot_be_claimed_again() {
 }
 
 #[test]
-fn lock_deadline_protects_concurrent_writers_and_failed_receipt_stays_unknown() {
+fn intent_releases_state_lock_across_network_io_and_failed_receipt_stays_unknown() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().join("state"));
     let scope = scope("one", "10001");
@@ -122,20 +122,30 @@ fn lock_deadline_protects_concurrent_writers_and_failed_receipt_stays_unknown() 
     else {
         panic!()
     };
-    assert_eq!(
-        ledger::begin(
-            &store,
-            "locked-key",
-            "send",
-            &scope,
-            &payload,
-            Instant::now() + Duration::from_millis(30)
-        )
-        .err()
-        .unwrap()
-        .code,
-        "STATE_BUSY"
-    );
+    // Holding an in-flight Intent must NOT hold global state.lock across network I/O.
+    let tx = store
+        .transaction(Instant::now() + Duration::from_millis(100))
+        .expect("global state.lock must be free while write is in flight");
+    drop(tx);
+    let Begin::Fresh(other) = ledger::begin(
+        &store,
+        "concurrent-other-key",
+        "send",
+        &scope,
+        &payload,
+        Instant::now() + Duration::from_millis(100),
+    )
+    .expect("other keys must proceed concurrently") else {
+        panic!()
+    };
+    other.finish(Outcome::Accepted, None).unwrap();
+    // Same key while pending must still refuse replay and report unknown.
+    let Begin::Existing(existing) =
+        ledger::begin(&store, "locked-key", "send", &scope, &payload, deadline()).unwrap()
+    else {
+        panic!("must not replay in-flight key")
+    };
+    assert_eq!(existing.outcome, Outcome::Unknown);
     // Replace the record directory after intent persistence to inject final-commit failure.
     std::fs::rename(
         store.root().join("requests"),

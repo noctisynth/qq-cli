@@ -79,6 +79,28 @@ impl Snapshot {
             deadline,
         )
     }
+    pub(crate) fn retain_persistent(
+        self,
+        store: &Store,
+        references: &References,
+        request: &str,
+        scope: &Scope,
+        deadline: Instant,
+    ) -> Result<Retained> {
+        validate_binding(request, scope)?;
+        let _transaction = store.transaction(deadline)?;
+        self.retain_bound(
+            store,
+            references,
+            request,
+            scope,
+            Binding {
+                intent_hash: None,
+                persistent: true,
+            },
+            deadline,
+        )
+    }
     pub(crate) fn retain_for_intent(
         self,
         intent: &crate::requests::ledger::Intent<'_>,
@@ -86,6 +108,7 @@ impl Snapshot {
         deadline: Instant,
     ) -> Result<Retained> {
         let (store, record) = intent.attachment_context();
+        let _transaction = store.transaction(deadline)?;
         self.retain_bound(
             store,
             references,
@@ -105,6 +128,7 @@ impl Snapshot {
         deadline: Instant,
     ) -> Result<Retained> {
         let (store, record) = intent.attachment_context();
+        let _transaction = store.transaction(deadline)?;
         self.retain_bound(
             store,
             references,

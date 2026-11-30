@@ -30,7 +30,7 @@ Cargo.lock 锁定依赖；HTTP 仅接入已登记的字面回环地址，禁用�
 ./scripts/check.ps1
 ```
 
-脚本依次执行原创适配器合成测试、架构/契约边界、合成发布包、安装器与版本锁同步检查、fmt、clippy（警告视为错误）、全部串行单元/集成测试、release 构建和源码包白名单检查；构建/测试/包清单使用 --offline --locked。
+脚本依次执行原创适配器合成测试、合成发布包、安装器与版本锁同步检查、fmt、clippy（警告视为错误）、单元/集成测试、release 构建和源码包白名单检查；构建/测试/包清单使用 --offline --locked。
 测试使用合成数据、临时私有目录、内存后端和有截止的回环假服务，不需要运行 QQ/NapCat，也不读取真实配置或聊天。
 Windows 私有 ACL 和回环监听检查需要普通用户的对应系统权限；受限沙箱可能拒绝，不能通过削弱权限或跳过测试代替验证。
 
@@ -70,7 +70,7 @@ macOS包也可本地生成（先执行`cargo fetch --locked`）：
 ./scripts/package-macos.sh
 ```
 
-脚本在原生Apple Silicon上构建固定目标并核对Cargo/可执行文件版本；Python标准库打包器验证thin arm64 Mach-O，生成`artifacts/macos/qq-cli-vVERSION-macos-aarch64.zip`及独立`SHA256SUMS`。ZIP只含CLI、README、双许可证和明确白名单内的Skill，固定条目时间并保存Unix执行权限，拒绝链接、未审查的Skill文件和已有输出。可传一个新输出目录参数；不覆盖中断或既有包。`python3 -m unittest discover -s scripts/tests -v`独立验证包边界和反例。
+脚本在原生Apple Silicon上构建固定目标并核对Cargo/可执行文件版本；Python标准库打包器验证thin arm64 Mach-O，生成`artifacts/macos/qq-cli-vVERSION-macos-aarch64.zip`及独立`SHA256SUMS`。ZIP只含CLI、README、双许可证和`skills/qq-cli/`下的常规文件，固定条目时间并保存Unix执行权限，拒绝链接、非预期文件、路径穿越和已有输出。可传一个新输出目录参数；不覆盖中断或既有包。`python3 -m unittest discover -s scripts/tests -v`独立验证包边界和反例。
 
 `scripts/install-macos.sh`使用macOS自带Bash、curl、JXA、ditto和校验工具，不要求最终用户安装Python、Git或Rust。默认查询稳定Release，只有唯一同仓macOS资产及校验清单才继续；也可显式传入`--archive ZIP --checksums FILE`离线安装。校验摘要、包条目、原生架构及权限后，在`~/.local/lib/qq-cli/versions/SHA256`保留独立程序，只原子切换`~/.local/bin/qq-cli`入口。自定义目录分别用`--directory`和`--bin-directory`，不得包含符号链接；已有非受管命令拒绝覆盖。安装器不执行下载程序，不写shell配置或Keychain，不清除quarantine；系统ditto可重新生成quarantine时间/来源字段，不能声称逐字节保全。
 

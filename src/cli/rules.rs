@@ -50,19 +50,8 @@ fn rules(path: &str, command: &Command) -> Vec<Rule> {
         ],
         "favorite.create" => vec![Rule::Any(&["raw_data", "raw_file", "stdin"])],
         "emoji.remove" => vec![Rule::Any(&["res_id"]), Rule::Max("res_id", 100)],
-        "message.forward" => vec![
-            Rule::Any(&["request_id", "dry_run"]),
-            Rule::Any(&["message_ref"]),
-            Rule::Max("message_ref", 32),
-        ],
-        "message.essence" | "message.todo" | "message.click" | "message.react"
-        | "message.transcribe" | "message.recall" => {
-            vec![Rule::Any(&["request_id", "dry_run"])]
-        }
-        "message.mark-read" => vec![
-            Rule::Any(&["request_id", "dry_run"]),
-            Rule::Any(&["conversation", "message_ref", "all"]),
-        ],
+        "message.forward" => vec![Rule::Any(&["message_ref"]), Rule::Max("message_ref", 32)],
+        "message.mark-read" => vec![Rule::Any(&["conversation", "message_ref", "all"])],
         "contact.likes" => vec![
             Rule::Requires("user_id", &["expected_uid"]),
             Rule::Requires("expected_uid", &["user_id"]),
@@ -78,12 +67,8 @@ fn rules(path: &str, command: &Command) -> Vec<Rule> {
         "group.kick-many" => vec![Rule::Max("user_id", 100)],
         "account.set" => vec![
             Rule::Any(&["nickname", "signature"]),
-            Rule::Any(&["request_id", "dry_run"]),
             Rule::Requires("sex", &["nickname"]),
         ],
-        "account.avatar" | "account.presence" | "account.status-text" => {
-            vec![Rule::Any(&["request_id", "dry_run"])]
-        }
         "message.history" => vec![Rule::Any(&["conversation", "cursor"])],
         "message.search" => vec![
             Rule::Any(&["conversation", "cursor"]),
@@ -92,13 +77,8 @@ fn rules(path: &str, command: &Command) -> Vec<Rule> {
         "message.export" => vec![Rule::Any(&["conversation", "resume"])],
         "group.members" => vec![Rule::Any(&["group_id", "cursor"])],
         "event.watch" => vec![Rule::Requires("resume", &["conversation"])],
-        "napcat.start" => vec![
-            Rule::Requires("verify_compatibility", &["new", "request_id"]),
-            Rule::Requires("new", &["request_id"]),
-            Rule::Requires("request_id", &["new"]),
-        ],
+        "napcat.start" => vec![Rule::Requires("request_id", &["new"])],
         "message.send" | "message.reply" => vec![
-            Rule::Any(&["request_id", "dry_run"]),
             Rule::Any(&[
                 "text",
                 "text_file",
@@ -113,12 +93,6 @@ fn rules(path: &str, command: &Command) -> Vec<Rule> {
         ],
         _ => vec![],
     };
-    if crate::cli::assets::is_mutation(path)
-        || crate::cli::group::is_mutation(path)
-        || crate::cli::contact::is_mutation(path)
-    {
-        rules.push(Rule::Any(&["request_id", "dry_run"]));
-    }
     for arg in command.get_arguments() {
         for conflict in command.get_arg_conflicts_with(arg) {
             if arg.get_id() < conflict.get_id() {
@@ -167,31 +141,10 @@ impl Rule {
                 json!({"not":{"allOf":[property_presence(command,a),property_presence(command,b)]}}),
             ],
             Self::Max(key, max) => vec![json!({"properties":{*key:{"maxItems":max}}})],
-            Self::Combined(keys, max) => {
-                let mut result = keys
-                    .iter()
-                    .map(|key| json!({"properties":{*key:{"maxItems":max}}}))
-                    .collect::<Vec<_>>();
-                if let [left, right] = keys {
-                    for count in 1..=*max {
-                        result.push(json!({"if":{"required":[left],"properties":{*left:{"minItems":count}}},"then":{"properties":{*right:{"maxItems":max-count}}}}));
-                    }
-                }
-                if let [first, second, third] = keys {
-                    for a in 0..=*max + 1 {
-                        for b in 0..=(*max + 1 - a) {
-                            let c = *max + 1 - a - b;
-                            let conditions = [(first, a), (second, b), (third, c)]
-                                .into_iter()
-                                .filter(|(_, count)| *count > 0)
-                                .map(|(key, count)| json!({"required":[key],"properties":{*key:{"minItems":count}}}))
-                                .collect::<Vec<_>>();
-                            result.push(json!({"not":{"allOf":conditions}}));
-                        }
-                    }
-                }
-                result
-            }
+            Self::Combined(keys, max) => keys
+                .iter()
+                .map(|key| json!({"properties":{*key:{"maxItems":max}}}))
+                .collect(),
         }
     }
 }

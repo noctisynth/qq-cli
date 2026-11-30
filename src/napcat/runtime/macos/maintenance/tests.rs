@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::error::AppError;
 use crate::{
     napcat::{
         install::catalog,
@@ -41,8 +42,8 @@ fn setup() -> (
         let release = release::lookup(version).unwrap();
         Installation {
             id: format!("install-{}", version.replace('.', "-")),
-            version: release.version.into(),
-            digest: release.archive.sha256.into(),
+            version: release.version,
+            digest: release.archive.sha256.clone().unwrap(),
             directory: store.root().join(version),
         }
     };
@@ -116,31 +117,6 @@ fn update_and_rollback_reuse_original_successors_and_preserve_history() {
     assert_eq!(first.instance.id, source.id);
     assert_ne!(first.instance.run_id, source.run_id);
     assert!(first.instance.account.is_none() && first.instance.process_id.is_none());
-    // The original default pointer still describes the source version. A
-    // signed successor supplies its own creation key rather than replaying it.
-    let defaults = store.root().join("automatic-start");
-    crate::storage::state::private_dir(&defaults).unwrap();
-    let reference = refs.issue("d1", &serde_json::json!({"schemaVersion":1,"requestId":"original","version":original.version})).unwrap();
-    crate::storage::state::atomic_json(
-        &defaults.join("active.json"),
-        &serde_json::json!({"schemaVersion":1,"reference":reference}),
-    )
-    .unwrap();
-    let auto = start::execute(
-        &context,
-        start::Options {
-            instance: None,
-            version: None,
-            request: None,
-            new: false,
-            verify_compatibility: false,
-        },
-        end(),
-    )
-    .err()
-    .unwrap();
-    assert_eq!(auto.code, "COMPATIBILITY_UNKNOWN");
-    assert_eq!(auto.request_id, first.request);
     assert_eq!(
         generation::rollback_installation(&store, &refs, &first.instance).unwrap(),
         Some(original.clone())

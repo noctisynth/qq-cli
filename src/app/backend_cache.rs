@@ -53,12 +53,7 @@ pub(super) fn execute<B: Backend>(
     Ok(Envelope::typed(Receipt {
         operation: Operation::CleanCache,
         cache: Cache::BackendAndQqMedia,
-        request_id: LocalId::new(
-            result
-                .request_id
-                .as_deref()
-                .ok_or_else(AppError::protocol)?,
-        )?,
+        request_id: result.request_id.as_deref().map(LocalId::new).transpose()?,
         outcome: result.outcome.ok_or_else(AppError::protocol)?,
         deduplicated: result.deduplicated,
         cleanup_verified: No,

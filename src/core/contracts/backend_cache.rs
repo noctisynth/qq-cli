@@ -29,7 +29,8 @@ pub struct Draft {
 pub struct Receipt {
     pub operation: Operation,
     pub cache: Cache,
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: Outcome,
     pub deduplicated: bool,
     pub cleanup_verified: No,

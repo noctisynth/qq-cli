@@ -169,7 +169,7 @@ pub fn diagnose_until(
         .iter()
         .filter(|item| {
             item.version.trim_start_matches('v') == release.version.trim_start_matches('v')
-                && item.digest == release.archive.sha256
+                && release.matches_digest(&item.digest)
         })
         .collect::<Vec<_>>();
     let package = if let Some(instance) = instance {
@@ -289,8 +289,8 @@ pub fn diagnose_until(
         phase: DiagnosticPhase::Diagnostic,
         host,
         release: crate::core::contracts::diagnostic::Release {
-            version: release.version.into(),
-            commit: release.commit.into(),
+            version: release.version.clone(),
+            commit: release.commit.clone(),
         },
         checks,
         can_start: integrity && supported,

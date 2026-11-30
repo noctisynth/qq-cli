@@ -12,10 +12,10 @@ pub(super) fn update(
     deadline: Instant,
 ) -> Result<Envelope> {
     let release = crate::napcat::runtime::macos::release::lookup(&installation.version)?;
-    if installation.version != release.version || installation.digest != release.archive.sha256 {
+    if installation.version != release.version || !release.matches_digest(&installation.digest) {
         return Err(AppError::new(
             "VERSION_UNSUPPORTED",
-            "macOS maintenance requires the reviewed target installation bytes; no run was stopped.",
+            "macOS maintenance requires a valid target installation; no run was stopped.",
             4,
         ));
     }
@@ -117,7 +117,7 @@ pub(super) fn start(
         .unwrap_or(crate::napcat::runtime::macos::release::DEFAULT_VERSION);
     let release = crate::napcat::runtime::macos::release::lookup(version)?;
     if let Some(installation) = installation {
-        ensure_version(Some(release.version), installation)?;
+        ensure_version(Some(&release.version), installation)?;
     }
     let matching = registered
         .installations
@@ -131,13 +131,13 @@ pub(super) fn start(
             } else {
                 "INSTALLATION_AMBIGUOUS"
             },
-            "Prepare one fixed macOS Framework installation before starting QQ.",
+            "Prepare one macOS Framework installation before starting QQ.",
             4,
         );
         if matching == 0 {
             error.next_action = Some(Box::new(
                 crate::core::contracts::action::NextAction::Install {
-                    version: release.version.into(),
+                    version: release.version.clone(),
                 },
             ));
         }
@@ -158,7 +158,7 @@ pub(super) fn start(
         &context,
         engine::Options {
             instance: cli.instance.as_deref(),
-            version: Some(release.version),
+            version: Some(&release.version),
             request: args.request_id.as_deref(),
             new: args.new,
             verify_compatibility: args.verify_compatibility,

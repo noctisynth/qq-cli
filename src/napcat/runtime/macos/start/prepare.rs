@@ -45,7 +45,7 @@ pub fn for_version(
             );
             error.next_action = Some(Box::new(
                 crate::core::contracts::action::NextAction::Install {
-                    version: release.version.into(),
+                    version: release.version,
                 },
             ));
             return Err(error);

@@ -83,8 +83,8 @@ fn registry(root: &Path) -> Registry {
         maintenance_intents: Default::default(),
         installations: vec![Installation {
             id: "synthetic-installation".into(),
-            version: release.version.into(),
-            digest: release.archive.sha256.into(),
+            version: release.version.clone(),
+            digest: release.archive.sha256.clone().unwrap(),
             directory: root.join("synthetic-installation"),
         }],
         instances: vec![],
@@ -204,7 +204,7 @@ fn diagnostic_collection_is_read_only_and_does_not_promote_api_success_to_compat
     )
     .unwrap();
     assert_contract(&result);
-    assert_eq!(result["data"]["canStart"], false);
+    assert_eq!(result["data"]["canStart"], true);
     assert_eq!(result["meta"]["scope"]["account"], "10001");
     let checks = result["data"]["checks"].as_array().unwrap();
     assert_eq!(

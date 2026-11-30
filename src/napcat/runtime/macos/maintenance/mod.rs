@@ -3,7 +3,7 @@
 mod preflight;
 use super::{start, stop};
 use crate::{
-    core::error::{AppError, Result},
+    core::error::Result,
     napcat::runtime::{
         generation, instance_creation, lifecycle_lock,
         version_intent::{self, Operation},

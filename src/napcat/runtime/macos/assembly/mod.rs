@@ -51,7 +51,7 @@ impl<'a> Plan<'a> {
         transaction.verify_lock()?;
         drop(transaction);
         let release = super::release::lookup(&installation.version)?;
-        if installation.version != release.version || installation.digest != release.archive.sha256
+        if installation.version != release.version || !release.matches_digest(&installation.digest)
         {
             return Err(invalid());
         }

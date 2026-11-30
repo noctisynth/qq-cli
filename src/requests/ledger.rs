@@ -1,6 +1,6 @@
 //! Durable write intent. A persisted pending record is never an invitation to retry.
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use crate::core::domain::{Scope, request_key};
 use crate::core::error::{AppError, Result};
 use crate::storage::config::read_json;
-use crate::storage::state::{Store, Transaction, atomic_json, private_dir, reject_links};
+use crate::storage::state::{Store, atomic_json, private_dir, reject_links};
 
 pub use crate::core::contracts::write::Outcome;
 
@@ -31,9 +31,10 @@ pub enum Begin<'a> {
     Fresh(Intent<'a>),
 }
 pub struct Intent<'a> {
-    _transaction: Transaction<'a>,
+    store: &'a Store,
     path: PathBuf,
     record: Record,
+    deadline: Instant,
 }
 
 fn path(store: &Store, key: &str) -> Result<PathBuf> {
@@ -42,6 +43,14 @@ fn path(store: &Store, key: &str) -> Result<PathBuf> {
         .root()
         .join("requests")
         .join(format!("{:x}.json", Sha256::digest(key.as_bytes()))))
+}
+
+/// Generate a unique ephemeral key for internal operations when callers omit `--request-id`.
+pub fn ephemeral_key() -> Result<String> {
+    let mut bytes = [0_u8; 12];
+    getrandom::fill(&mut bytes).map_err(|_| AppError::storage())?;
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("auto-{hex}"))
 }
 
 /// Does not initialise state, acquire a write lock, or contact a backend.
@@ -99,7 +108,7 @@ pub fn begin<'a>(
         "{:x}",
         Sha256::digest(serde_json::to_vec(payload).map_err(|_| AppError::invalid())?)
     );
-    let transaction = store.transaction(deadline)?;
+    let _transaction = store.transaction(deadline)?;
     crate::requests::keys::guard_message(store, key)?;
     match get(store, key) {
         Ok(mut record) => {
@@ -114,7 +123,7 @@ pub fn begin<'a>(
                     4,
                 ));
             }
-            // Owning the lock proves the previous writer no longer owns this intent.
+            // A prior pending record cannot be safely replayed; surface it as unknown.
             if record.outcome == Outcome::Pending {
                 record.outcome = Outcome::Unknown;
                 atomic_json(&path, &record)?;
@@ -132,12 +141,13 @@ pub fn begin<'a>(
                 outcome: Outcome::Pending,
                 receipt: None,
             };
-            // The state lock stays held through the write and final receipt commit.
+            // Persist pending under the short state lock, then release the lock before network I/O.
             atomic_json(&path, &record)?;
             Ok(Begin::Fresh(Intent {
-                _transaction: transaction,
+                store,
                 path,
                 record,
+                deadline,
             }))
         }
         Err(error) => Err(error),
@@ -146,12 +156,17 @@ pub fn begin<'a>(
 
 impl Intent<'_> {
     pub(crate) fn attachment_context(&self) -> (&Store, &Record) {
-        (self._transaction.store(), &self.record)
+        (self.store, &self.record)
     }
     pub fn finish(mut self, outcome: Outcome, receipt: Option<Value>) -> Result<Record> {
         if outcome == Outcome::Pending {
             return Err(AppError::invalid());
         }
+        let finish_deadline = self.deadline.max(Instant::now() + Duration::from_secs(2));
+        let _transaction = self
+            .store
+            .transaction(finish_deadline)
+            .map_err(|_| unknown(&self.record.request_id).with_scope(self.record.scope.clone()))?;
         self.record.outcome = outcome;
         self.record.receipt = receipt;
         atomic_json(&self.path, &self.record)
@@ -173,5 +188,15 @@ pub fn unknown(key: &str) -> AppError {
             request_id: (key).to_owned(),
         },
     ));
+    error
+}
+
+pub fn unknown_unkeyed() -> AppError {
+    let mut error = AppError::new(
+        "WRITE_OUTCOME_UNKNOWN",
+        "The write outcome is unknown; verify the target state before retrying.",
+        5,
+    );
+    error.outcome = Some(crate::core::contracts::write::Outcome::Unknown);
     error
 }

@@ -12,6 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import macos_release as release
 
 
+SAMPLE_SKILL_FILES = (
+    "SKILL.md",
+    "references/shared.md",
+    "references/read.md",
+    "references/runtime-macos.md",
+)
+
+
 class DistributionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -19,10 +27,10 @@ class DistributionTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.executable = self.root / "synthetic-cli"
         self.executable.write_bytes(struct.pack("<10I", 0xFEEDFACF, 0x0100000C,
-                                               0, 2, 1, 8, 0, 0, 1, 8))
+                                                0, 2, 1, 8, 0, 0, 1, 8))
         for name in ("README.md", "LICENSE-MIT", "LICENSE-APACHE"):
             (self.root / name).write_text(name)
-        for name in release.SKILL_FILES:
+        for name in SAMPLE_SKILL_FILES:
             path = self.root / "skills/qq-cli" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(name)
@@ -45,21 +53,26 @@ class DistributionTests(unittest.TestCase):
         first, second = self.package("a"), self.package("b")
         self.assertEqual(first.read_bytes(), second.read_bytes())
         with zipfile.ZipFile(first) as archive:
-            self.assertEqual(len(archive.infolist()), 4 + len(release.SKILL_FILES))
+            self.assertEqual(len(archive.infolist()), 4 + len(SAMPLE_SKILL_FILES))
             self.assertEqual(archive.getinfo("qq-cli").external_attr >> 16,
                              stat.S_IFREG | 0o755)
             self.assertEqual(archive.read("qq-cli"), self.executable.read_bytes())
             self.assertFalse(any(name.startswith(("work/", ".agents/"))
                                  for name in archive.namelist()))
 
-    def test_repository_skill_tree_and_installer_match_the_archive(self):
+    def test_repository_skill_tree_packages_cleanly(self):
         repository = Path(__file__).resolve().parents[2]
         archive = release.package(repository, self.executable, "1.2.3", self.root / "repository")
-        installer = (repository / "scripts/install-macos.sh").read_text()
-        base = installer.split("<<'NAMES'\n", 1)[1].split("\nNAMES\n", 1)[0].splitlines()
-        tasks = installer.split("<<'TASK_NAMES'\n", 1)[1].split("\nTASK_NAMES\n", 1)[0].splitlines()
+        expected_skills = sorted(
+            "skills/qq-cli/" + p.relative_to(repository / "skills/qq-cli").as_posix()
+            for p in (repository / "skills/qq-cli").rglob("*")
+            if p.is_file()
+        )
         with zipfile.ZipFile(archive) as package:
-            self.assertEqual(sorted(package.namelist()), sorted(base + tasks))
+            self.assertEqual(
+                sorted(package.namelist()),
+                sorted(["qq-cli", "README.md", "LICENSE-MIT", "LICENSE-APACHE"] + expected_skills),
+            )
 
     def test_existing_outputs_and_invalid_versions_are_preserved(self):
         archive = self.package()
@@ -82,15 +95,20 @@ class DistributionTests(unittest.TestCase):
                 self.package()
             self.assertFalse((self.root / "output").exists())
 
-    def test_unreviewed_skill_files_and_links_are_rejected(self):
-        extra = self.root / "skills/qq-cli/private.txt"
-        extra.write_text("unexpected")
-        with self.assertRaises(ValueError):
-            self.package()
+    def test_additional_skill_guides_allowed_while_links_and_missing_entry_rejected(self):
+        extra = self.root / "skills/qq-cli/references/extra-guide.md"
+        extra.write_text("extra")
+        archive = self.package("with-extra")
+        with zipfile.ZipFile(archive) as package:
+            self.assertIn("skills/qq-cli/references/extra-guide.md", package.namelist())
         extra.unlink()
         extra.symlink_to(self.executable)
         with self.assertRaises(ValueError):
-            self.package()
+            self.package("with-link")
+        extra.unlink()
+        (self.root / "skills/qq-cli/SKILL.md").unlink()
+        with self.assertRaises(ValueError):
+            self.package("missing-skill")
 
     def test_checksum_content_permissions_and_extra_entries_are_checked(self):
         expected = release.sources(self.root, self.executable)

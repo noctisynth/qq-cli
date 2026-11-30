@@ -30,7 +30,7 @@ impl Ports {
 }
 
 pub struct Bundle {
-    version: &'static str,
+    version: String,
     ports: Ports,
     api: String,
     control: String,
@@ -107,7 +107,7 @@ impl Bundle {
                 6,
             ));
         }
-        Self::restore(release.version, ports, api, control, jwt)
+        Self::restore(&release.version, ports, api, control, jwt)
     }
 
     pub(crate) fn restore(
@@ -163,8 +163,8 @@ impl Bundle {
             files,
         })
     }
-    pub fn version(&self) -> &'static str {
-        self.version
+    pub fn version(&self) -> &str {
+        &self.version
     }
     pub fn ports(&self) -> Ports {
         self.ports

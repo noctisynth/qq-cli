@@ -128,7 +128,8 @@ pub enum Operation {
 pub struct Receipt {
     pub operation: Operation,
     pub conversation: Conversation,
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: Outcome,
     pub deduplicated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -209,7 +210,8 @@ pub enum StageOperation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StageReceipt {
     pub operation: StageOperation,
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: Outcome,
     pub deduplicated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

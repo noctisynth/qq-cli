@@ -54,12 +54,12 @@
 | `7` | 部分查询结果（查看 `pageInfo` 或流 `summary`/`gap`） |
 | `130` | 用户中断（带 `--request-id` 的写入按 `request get` 核对是否 `unknown`） |
 
-- **单源契约**：公共输出 DTO 通过 `schemars` 派生 Schema，输入 Schema 派生自 Clap 类型与 `src/cli/rules.rs` 共享规则表；仅 `SchemaDocument`（`discovery.rs`）与直接 API 动态 `params`/`result`（`api/json.rs`）允许 `Value`。保持实现务实：不靠正则源码脚本检查，不为组合数量限制在 JSON Schema 中展开上百条 `not/allOf` 分支，也不引入多余的常量包装类型。*当前 `v0.2.3` 仍包含 `scalar::{Yes, No}` 与 `rules.rs` 171 条附件组合展开（Phase 1 简化）。*
+- **单源契约**：公共输出 DTO 通过 `schemars` 派生 Schema，输入 Schema 派生自 Clap 类型与 `src/cli/rules.rs` 共享规则表；仅 `SchemaDocument`（`discovery.rs`）与直接 API 动态 `params`/`result`（`api/json.rs`）允许 `Value`。保持实现务实：不靠正则源码脚本检查，不在 JSON Schema 中为组合数量限制展开上百条 `not/allOf` 分支（附件总和由 Rust 运行时规则校验，Schema 仅声明单项上限）。
 
 ## 可选幂等写入与去重
 
-- `--request-id`（1–128 位 ASCII 字母数字、`-` 或 `_`）为**可选**幂等键，供 Agent 在需要防重或可追溯时传入；未传时直接执行写入，不阻断正常调用。`--dry-run` 仅离线预览，不占用请求键。*当前 `v0.2.3` 在多数写命令与 `napcat start --new` 中强制要求 `--request-id`（Phase 1 改为可选）。*
-- **去重状态机（提供 `--request-id` 时）**：预检 → 短锁独占占用键并持久化 `pending`（绑定操作类型、账号与载荷摘要）→ **释放 `state.lock`** → 单次写调用 → 短锁提交终态 → 输出。*当前 `v0.2.3` 的 `requests/ledger.rs` 仍持有 `state.lock` 跨越网络调用（Phase 1 优先修复）。*
+- `--request-id`（1–128 位 ASCII 字母数字、`-` 或 `_`）为**可选**幂等键，供 Agent 在需要防重或可追溯时传入；未传时直接执行写入，不阻断正常调用。`--dry-run` 仅离线预览，不占用请求键。
+- **去重状态机（提供 `--request-id` 时）**：预检 → 短锁独占占用键并持久化 `pending`（绑定操作类型、账号与载荷摘要）→ **释放 `state.lock`** → 单次写调用 → 短锁提交终态 → 输出。
   - `accepted`：同键同载荷重复调用离线返回缓存回执（`cached: true`）；敏感或不可回放结果标 `resultAvailable: false`，不保存正文/凭据。
   - `unknown`（退出码 5）：写边界后的超时、中断、损坏响应或落盘失败，禁止同键自动重发，`nextAction` 指向 `request get`。
   - 同键不同账号、操作或载荷返回 `REQUEST_CONFLICT`。

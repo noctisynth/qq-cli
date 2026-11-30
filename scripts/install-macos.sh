@@ -141,40 +141,29 @@ verify_archive() {
     digest=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
     expected=$(awk -v name="$asset_name" 'NF == 2 && $2 == name {print $1}' "$checksums")
     [[ $expected =~ ^[a-fA-F0-9]{64}$ && $(printf '%s' "$expected" | tr 'A-F' 'a-f') == "$digest" ]] || fail 'Missing, duplicate or mismatched SHA256; existing installation was not changed.'
-    cat > "$workspace/expected" <<'NAMES'
-LICENSE-APACHE
-LICENSE-MIT
-README.md
-qq-cli
-skills/qq-cli/SKILL.md
-skills/qq-cli/references/discover.md
-skills/qq-cli/references/events.md
-skills/qq-cli/references/media.md
-skills/qq-cli/references/read.md
-skills/qq-cli/references/runtime-macos.md
-skills/qq-cli/references/runtime.md
-skills/qq-cli/references/send.md
-skills/qq-cli/references/shared.md
-NAMES
-    # Retain the complete earlier layout while main's installer also supports
-    # the expanded task guides. Partial or unreviewed layouts still fail closed.
-    cp "$workspace/expected" "$workspace/legacy-expected"
-    cat >> "$workspace/expected" <<'TASK_NAMES'
-skills/qq-cli/references/account.md
-skills/qq-cli/references/assets.md
-skills/qq-cli/references/contact.md
-skills/qq-cli/references/files.md
-skills/qq-cli/references/group.md
-TASK_NAMES
-    LC_ALL=C sort "$workspace/expected" > "$workspace/current-expected"
-    unzip -Z -1 "$archive" | LC_ALL=C sort > "$workspace/actual"
-    if diff -q "$workspace/current-expected" "$workspace/actual" >/dev/null; then
-        cp "$workspace/current-expected" "$workspace/expected"
-    elif diff -q "$workspace/legacy-expected" "$workspace/actual" >/dev/null; then
-        cp "$workspace/legacy-expected" "$workspace/expected"
-    else
-        fail 'Archive entries differ from the original CLI distribution allowlist.'
-    fi
+    unzip -Z -1 "$archive" > "$workspace/raw-entries"
+    LC_ALL=C sort "$workspace/raw-entries" > "$workspace/actual"
+    [[ $(wc -l < "$workspace/actual" | tr -d ' ') -eq $(LC_ALL=C sort -u "$workspace/actual" | wc -l | tr -d ' ') ]] || fail 'Archive contains duplicate entries.'
+    local has_cli=false has_readme=false has_mit=false has_apache=false has_skill=false
+    while IFS= read -r entry; do
+        [[ -n $entry && $entry != /* && $entry != */ && $entry != *'\'* && $entry != *'//'* ]] || fail 'Archive contains an unsafe entry path.'
+        case "/$entry/" in
+            *'/./'*|*'/../'*|*'/.agents/'*|*'/work/'*|*'/runtime/'*|*'/target/'*)
+                fail 'Archive contains a forbidden path segment.'
+                ;;
+        esac
+        case "$entry" in
+            qq-cli) has_cli=true ;;
+            README.md) has_readme=true ;;
+            LICENSE-MIT) has_mit=true ;;
+            LICENSE-APACHE) has_apache=true ;;
+            skills/qq-cli/SKILL.md) has_skill=true ;;
+            skills/qq-cli/*) ;;
+            *) fail 'Archive entries differ from the original CLI distribution allowlist.' ;;
+        esac
+    done < "$workspace/actual"
+    [[ $has_cli == true && $has_readme == true && $has_mit == true && $has_apache == true && $has_skill == true ]] || fail 'Archive is missing required distribution files.'
+    cp "$workspace/actual" "$workspace/expected"
 }
 verify_archive
 publish_archive() {

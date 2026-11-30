@@ -59,36 +59,45 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(original.is_file())
         self.assertEqual(marker.read_text(), "preserve")
 
-    def test_legacy_layout_upgrades_to_complete_task_guides(self):
+    def test_legacy_layout_upgrades_to_expanded_skill_guides(self):
         import zipfile
-        tasks = {"skills/qq-cli/references/" + name + ".md"
-                 for name in ("account", "assets", "contact", "files", "group")}
+        extra = self.root / "skills/qq-cli/references/group.md"
+        extra.write_text("group guide")
+        expanded = self.package("expanded", "1.2.4")
         legacy = self.root / "legacy" / self.archive.name
         legacy.parent.mkdir()
         with zipfile.ZipFile(self.archive) as source, zipfile.ZipFile(legacy, "w") as target:
             for entry in source.infolist():
-                if entry.filename not in tasks:
+                if entry.filename != "skills/qq-cli/references/read.md":
                     target.writestr(entry, source.read(entry))
         self.checksums(legacy)
         self.invoke(archive=legacy)
         original = self.command.resolve()
-        self.invoke()
+        self.invoke(archive=expanded)
         current = self.command.resolve()
         self.assertNotEqual(current, original)
         self.assertTrue(original.is_file())
-        for name in tasks:
-            self.assertTrue((current.parent / name).is_file())
+        self.assertTrue((current.parent / "skills/qq-cli/references/group.md").is_file())
 
-    def test_incomplete_task_guides_are_rejected_before_installation(self):
+    def test_missing_required_entry_or_foreign_file_is_rejected_before_installation(self):
         import zipfile
-        partial = self.root / "partial" / self.archive.name
-        partial.parent.mkdir()
-        with zipfile.ZipFile(self.archive) as source, zipfile.ZipFile(partial, "w") as target:
+        missing = self.root / "missing" / self.archive.name
+        missing.parent.mkdir()
+        with zipfile.ZipFile(self.archive) as source, zipfile.ZipFile(missing, "w") as target:
             for entry in source.infolist():
-                if entry.filename != "skills/qq-cli/references/files.md":
+                if entry.filename != "skills/qq-cli/SKILL.md":
                     target.writestr(entry, source.read(entry))
-        self.checksums(partial)
-        self.invoke(archive=partial, success=False)
+        self.checksums(missing)
+        self.invoke(archive=missing, success=False)
+        self.assertFalse(self.directory.exists())
+        foreign = self.root / "foreign" / self.archive.name
+        foreign.parent.mkdir()
+        with zipfile.ZipFile(self.archive) as source, zipfile.ZipFile(foreign, "w") as target:
+            for entry in source.infolist():
+                target.writestr(entry, source.read(entry))
+            target.writestr("unexpected.txt", b"foreign")
+        self.checksums(foreign)
+        self.invoke(archive=foreign, success=False)
         self.assertFalse(self.directory.exists())
 
     def test_hash_and_foreign_command_failures_preserve_existing_installation(self):

@@ -154,7 +154,14 @@ fn unsupported_versions_privileged_or_colliding_ports_are_rejected() {
         "VERSION_UNSUPPORTED"
     );
     assert_eq!(
-        Bundle::generate("v4.18.39", ports()).err().unwrap().code,
+        Bundle::generate("not-a-version", ports())
+            .err()
+            .unwrap()
+            .code,
         "VERSION_UNSUPPORTED"
+    );
+    assert_eq!(
+        Bundle::generate("v4.18.39", ports()).unwrap().version(),
+        "v4.18.39"
     );
 }

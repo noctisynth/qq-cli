@@ -1,7 +1,7 @@
 //! Preserve stable instance identity. Preflight precedes stop; the original
 //! stop and successor claim share one lifecycle lock, then preparation resumes
 //! only the authenticated n2 request of that successor.
-use super::{compatibility, start, stop};
+use super::{start, stop};
 use crate::{
     core::error::{AppError, Result},
     napcat::{
@@ -179,30 +179,18 @@ fn preflight(
     context: &start::Context<'_, impl Credentials>,
     current: &Instance,
     installed: &Installation,
-    verify_compatibility: bool,
+    _verify_compatibility: bool,
     deadline: Instant,
 ) -> Result<()> {
     let release = super::release::lookup(&installed.version)?;
-    if installed.version != release.version || installed.digest != release.archive.sha256 {
+    if installed.version != release.version || !release.matches_digest(&installed.digest) {
         return Err(AppError::new(
             "VERSION_UNSUPPORTED",
-            "macOS restart requires an authenticated reviewed Framework installation.",
+            "macOS restart requires an authenticated Framework installation.",
             4,
         ));
     }
     installation::verify(context.store, installed, context.references, deadline)?;
-    let supported = compatibility::supported(
-        context.store,
-        context.references,
-        &compatibility::Key::for_version(&installed.version)?,
-    )?;
-    if !supported && !verify_compatibility {
-        return Err(AppError::new(
-            "COMPATIBILITY_UNKNOWN",
-            "Verify the original ready macOS run with napcat start before restarting this software combination.",
-            4,
-        ));
-    }
     // Verify availability of the exact pinned image before affecting the old
     // session. Mounting/signing the successor remains in normal preparation.
     acquire::acquire(context.store, None, deadline)?;

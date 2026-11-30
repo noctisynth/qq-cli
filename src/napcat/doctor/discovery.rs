@@ -72,20 +72,22 @@ pub(super) fn inspect(
     } else {
         None
     };
-    let (compatibility, supported) = assessment.unwrap_or((
-        Compatibility {
-            state: Verdict::Unknown,
-            reason: "COMPATIBILITY_INPUTS_UNVERIFIED".into(),
-            key_fingerprint: None,
-            evidence: vec![],
-        },
-        false,
-    ));
+    let (compatibility, can_start) = assessment
+        .map(|(compat, _)| {
+            let ok = qq_ready && compat.state != Verdict::Unsupported;
+            (compat, ok)
+        })
+        .unwrap_or((
+            Compatibility {
+                state: Verdict::Unknown,
+                reason: "COMPATIBILITY_INPUTS_UNVERIFIED".into(),
+                key_fingerprint: None,
+                evidence: vec![],
+            },
+            qq_ready,
+        ));
     checks.push(Check::Detail(Detail::Compatibility {
         result: compatibility,
     }));
-    Ok(PlatformReport {
-        checks,
-        can_start: supported,
-    })
+    Ok(PlatformReport { checks, can_start })
 }

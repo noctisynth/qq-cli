@@ -520,7 +520,7 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
         )?
     };
     session.authorize(target.as_ref(), write)?;
-    if !write && args.request_id.is_none() {
+    if !write && args.request_id.is_none() && guard.is_none() && file.is_none() {
         let (raw, scope) = session.read(target.as_ref(), deadline, |backend| {
             backend.call_raw(&args.action, &payload, deadline)
         })?;
@@ -534,13 +534,11 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
             session.config.response_bytes,
         );
     }
-    let key = args.request_id.as_deref().ok_or_else(|| {
-        AppError::new(
-            "REQUEST_ID_REQUIRED",
-            "Writes and unreviewed API actions require --request-id.",
-            2,
-        )
-    })?;
+    let key = args.request_id.as_deref();
+    let unknown_err = || {
+        key.map(ledger::unknown)
+            .unwrap_or_else(ledger::unknown_unkeyed)
+    };
     let scope = Scope {
         instance_id: session.instance.id.clone(),
         account: match &session.instance.account {
@@ -548,62 +546,77 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
             None => session.verify(deadline)?.account,
         },
     };
-    let references = references.ok_or_else(AppError::storage)?;
-    let operation = format!("api.{}", args.action);
-    let mut logical = payload.clone();
-    if let Some(file) = &file {
-        logical[file.field()] = file.fingerprint()?;
-    }
-    let mut fingerprint = json!({"action":args.action.to_string(), "parameters":references.api_fingerprint(&logical)?});
-    if let Some(file) = &file {
-        fingerprint["fileBinding"] = json!(references.api_fingerprint(&file.fingerprint()?)?);
-    }
-    if let Some(guard) = &guard {
-        fingerprint["binding"] = json!(references.api_fingerprint(&guard.binding)?);
-        if let Some(target) = &receipt_target {
-            fingerprint["receiptTarget"] = json!(target.to_string());
+    let intent = if let Some(key) = key {
+        let references = references.ok_or_else(AppError::storage)?;
+        let operation = format!("api.{}", args.action);
+        let mut logical = payload.clone();
+        if let Some(file) = &file {
+            logical[file.field()] = file.fingerprint()?;
         }
-    }
-    let intent = match ledger::begin(store, key, &operation, &scope, &fingerprint, deadline)? {
-        Begin::Existing(record) => return cached(args, effect, record, receipt_target.as_ref()),
-        Begin::Fresh(intent) => intent,
+        let mut fingerprint = json!({"action":args.action.to_string(), "parameters":references.api_fingerprint(&logical)?});
+        if let Some(file) = &file {
+            fingerprint["fileBinding"] = json!(references.api_fingerprint(&file.fingerprint()?)?);
+        }
+        if let Some(guard) = &guard {
+            fingerprint["binding"] = json!(references.api_fingerprint(&guard.binding)?);
+            if let Some(target) = &receipt_target {
+                fingerprint["receiptTarget"] = json!(target.to_string());
+            }
+        }
+        match ledger::begin(store, key, &operation, &scope, &fingerprint, deadline)? {
+            Begin::Existing(record) => {
+                return cached(args, effect, record, receipt_target.as_ref());
+            }
+            Begin::Fresh(intent) => Some(intent),
+        }
+    } else {
+        None
     };
     let before = match session.verify(deadline) {
         Ok(before) if before.account == scope.account => before,
         Ok(_) => {
-            intent.finish(Outcome::Rejected, None)?;
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Rejected, None)?;
+            }
             let mut error = AppError::new(
                 "ACCOUNT_CHANGED",
                 "Account changed before the API request; no action was called.",
                 4,
             );
             error.outcome = Some(Outcome::Rejected);
-            error.request_id = Some(key.into());
+            error.request_id = key.map(str::to_owned);
             return Err(error.with_scope(scope));
         }
         Err(mut error) => {
-            intent.finish(Outcome::Rejected, None)?;
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Rejected, None)?;
+            }
             error.outcome = Some(Outcome::Rejected);
-            error.request_id = Some(key.into());
+            error.request_id = key.map(str::to_owned);
             return Err(error.with_scope(scope));
         }
     };
     if let Some(guard) = guard
         && let Err(mut error) = (guard.validate)()
     {
-        intent.finish(Outcome::Rejected, None)?;
+        if let Some(intent) = intent {
+            intent.finish(Outcome::Rejected, None)?;
+        }
         error.outcome = Some(Outcome::Rejected);
-        error.request_id = Some(key.into());
+        error.request_id = key.map(str::to_owned);
         return Err(error.with_scope(scope));
     }
     if let Some(file) = file {
         let field = file.field();
-        match file.retain(&intent, references, deadline) {
+        let references = references.ok_or_else(AppError::storage)?;
+        match file.retain(intent.as_ref(), store, &scope, references, deadline) {
             Ok(paths) => payload[field] = paths,
             Err(mut error) => {
-                intent.finish(Outcome::Rejected, None)?;
+                if let Some(intent) = intent {
+                    intent.finish(Outcome::Rejected, None)?;
+                }
                 error.outcome = Some(Outcome::Rejected);
-                error.request_id = Some(key.into());
+                error.request_id = key.map(str::to_owned);
                 return Err(error.with_scope(scope));
             }
         }
@@ -611,8 +624,10 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
     let raw = match session.backend.call_raw(&args.action, &payload, deadline) {
         Ok(raw) => raw,
         Err(_) => {
-            intent.finish(Outcome::Unknown, None)?;
-            return Err(ledger::unknown(key).with_scope(scope));
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Unknown, None)?;
+            }
+            return Err(unknown_err().with_scope(scope));
         }
     };
     // Exit/restart can intentionally invalidate the API; the owned socket still guards the response.
@@ -621,8 +636,10 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
             .verify(deadline)
             .is_ok_and(|after| after.account == before.account)
     {
-        intent.finish(Outcome::Unknown, None)?;
-        return Err(ledger::unknown(key).with_scope(scope));
+        if let Some(intent) = intent {
+            intent.finish(Outcome::Unknown, None)?;
+        }
+        return Err(unknown_err().with_scope(scope));
     }
     let outcome = status(&args.action, &raw).map(|(status, code)| {
         if status == "async" || catalog::base(&args.action) == ".handle_quick_operation" {
@@ -738,8 +755,10 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(_) => {
-            intent.finish(Outcome::Unknown, None)?;
-            return Err(ledger::unknown(key).with_scope(scope));
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Unknown, None)?;
+            }
+            return Err(unknown_err().with_scope(scope));
         }
     };
     let receipt = if outcome == Outcome::Accepted {
@@ -749,8 +768,10 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
                 .and_then(|v| v.get("message_id"))
                 .and_then(crate::messaging::receipts::message_id)
             else {
-                intent.finish(Outcome::Unknown, None)?;
-                return Err(ledger::unknown(key).with_scope(scope));
+                if let Some(intent) = intent {
+                    intent.finish(Outcome::Unknown, None)?;
+                }
+                return Err(unknown_err().with_scope(scope));
             };
             Some(crate::core::contracts::write::ReceiptIdentity {
                 message_id: id,
@@ -778,12 +799,16 @@ fn execute_plan<B: Backend, V: FnOnce() -> Result<()>>(
     );
     match response {
         Ok(response) => {
-            intent.finish(outcome, stored)?;
+            if let Some(intent) = intent {
+                intent.finish(outcome, stored)?;
+            }
             Ok(response)
         }
         Err(_) => {
-            intent.finish(Outcome::Unknown, None)?;
-            Err(ledger::unknown(key).with_scope(scope))
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Unknown, None)?;
+            }
+            Err(unknown_err().with_scope(scope))
         }
     }
 }
@@ -968,9 +993,12 @@ fn render(
             | ".handle_quick_operation"
     ) && outcome == Some(Outcome::Unknown)
     {
-        Some(ledger::unknown(
-            args.request_id.as_deref().ok_or_else(AppError::protocol)?,
-        ))
+        Some(
+            args.request_id
+                .as_deref()
+                .map(ledger::unknown)
+                .unwrap_or_else(ledger::unknown_unkeyed),
+        )
     } else if status == "async" {
         Some(
             args.request_id

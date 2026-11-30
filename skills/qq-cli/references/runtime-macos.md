@@ -21,12 +21,12 @@ Re-run the installer to upgrade; it retains older executables. If Keychain acces
 Within the user's current setup authorization:
 
 1. Check `napcat instances`; select an intended instance with `--instance ID` when needed. A failed read is not permission to create another account session.
-2. Run `napcat install --version v4.18.41`. Install/start are separate; start uses the registered Framework installation.
-3. For the first explicitly authorized compatibility trial, run `napcat start --new --verify-compatibility --request-id KEY`. Retain KEY. The CLI obtains the fixed official QQ image and prepares a dedicated locally signed QQ app with isolated data. It preserves the system QQ installation.
+2. Run `napcat install --version v4.18.41` (pinned recommended versions: v4.18.41, v4.18.38, v4.18.37; other explicit semver GitHub Releases or local `--from <zip>` are also accepted). Install/start are separate; start uses the registered Framework installation.
+3. Run `napcat start --new [--request-id KEY]` (`--request-id` is optional; pass it when durable deduplication is needed). The CLI obtains the official QQ image and prepares a dedicated locally signed QQ app with isolated data. It preserves the system QQ installation.
 4. On `AUTH_REQUIRED`, let the user complete login in that dedicated QQ window. Run `--instance ID status` and verify the actual account. Do not infer identity from a QR code or send a test message without authorization.
-5. Once ready, run `--instance ID napcat start` once to finish setup and save compatibility evidence for later startup/restart. Doctor only reads evidence; preparing files does not confirm an online account.
+5. Once ready, run `--instance ID napcat start` once if needed to finish setup. Doctor is read-only; preparing files does not confirm an online account.
 
-Start defaults to 900 seconds; `--timeout` accepts 1 through 1800 seconds. A new OS/software combination requires its own explicit trial. Do not substitute Shell, LiteLoader or an unreviewed version when validation fails.
+Start defaults to 900 seconds; `--timeout` accepts 1 through 1800 seconds. Do not substitute Shell or LiteLoader when validation fails.
 
 ## Existing sessions
 
@@ -38,11 +38,11 @@ With explicit maintenance authorization, `--instance ID napcat restart` checks i
 
 `napcat remove ID` unregisters a proven stopped instance while preserving installations, credentials, QQ data, runtime files and requests. Repeated completion is reused. `napcat uninstall INSTALLATION_ID` removes an unreferenced Framework installation; stopped registrations still hold references, so remove them first when intended.
 
-The default is v4.18.41. A separately pinned v4.18.38 can be installed and explicitly started with `napcat start --version v4.18.38 --new --verify-compatibility --request-id KEY`. Each software/system combination requires its own local compatibility evidence. Existing instances without an explicit version use their original installation.
+The default is v4.18.41. Another installed version such as v4.18.38 can be explicitly started with `napcat start --version v4.18.38 --new [--request-id KEY]`. Existing instances without an explicit version use their original installation.
 
-For authorized version maintenance, first `napcat install --version VERSION`, then `--instance ID napcat update --version VERSION`. A different installation closes the original owned QQ window and creates its successor, preserving the instance ID, previous materials and a rollback reference. The target needs its exact positive compatibility evidence or explicit `--verify-compatibility`; the trial does not itself mark support. An update to the same installation reuses a live run or resumes its preparation/startup.
+For authorized version maintenance, first `napcat install --version VERSION`, then `--instance ID napcat update --version VERSION`. A different installation closes the original owned QQ window and creates its successor, preserving the instance ID, previous materials and a rollback reference. An update to the same installation reuses a live run or resumes its preparation/startup.
 
-`--instance ID napcat rollback` uses the authenticated previous installation, which must remain installed and have positive compatibility evidence for the current system. No history returns `ROLLBACK_UNAVAILABLE`. Update and rollback default to 900 seconds; `--timeout` accepts 1 through 1800. Missing, modified or unsupported targets fail before stopping. Current, pending and rollback installation references block uninstall.
+`--instance ID napcat rollback` uses the authenticated previous installation, which must remain installed. No history returns `ROLLBACK_UNAVAILABLE`. Update and rollback default to 900 seconds; `--timeout` accepts 1 through 1800. Missing, modified or unsupported targets fail before stopping. Current, pending and rollback installation references block uninstall.
 
 If `VERSION_MAINTENANCE_PENDING` is returned, resume the exact recorded update/rollback. Ordinary start/restart will not silently run the old version. Retain the internal startup request key for recovery. A new rollback after completion is a new switch; inspect an unknown outcome instead of blindly issuing it again.
 

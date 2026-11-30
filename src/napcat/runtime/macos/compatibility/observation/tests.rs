@@ -26,8 +26,8 @@ fn ready_label_and_open_endpoint_without_original_inputs_never_probe_or_create_e
     };
     let installed = Installation {
         id: "install".into(),
-        version: release.version.into(),
-        digest: release.archive.sha256.into(),
+        version: release.version,
+        digest: release.archive.sha256.clone().unwrap(),
         directory: store.root().join("missing-installation"),
     };
     let end = Instant::now() + Duration::from_secs(10);

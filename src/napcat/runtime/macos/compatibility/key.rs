@@ -44,7 +44,7 @@ impl Key {
                 Path::new("/qq-cli-state/installations/framework"),
                 Path::new("/qq-cli-state/runtimes/previous/profile-home"),
             )?,
-            configuration_descriptor(release.version)?,
+            configuration_descriptor(&release.version)?,
         ))
         .map_err(|_| unverified())?;
         let key = Self {
@@ -53,9 +53,9 @@ impl Key {
             kernel_release: os.release().to_str().map_err(|_| unverified())?.into(),
             kernel_version: os.version().to_str().map_err(|_| unverified())?.into(),
             system_version_sha256: crate::native::platform::macos::system_version_digest()?,
-            framework_version: release.version.into(),
-            commit: release.commit.into(),
-            archive_sha256: release.archive.sha256.into(),
+            framework_version: release.version,
+            commit: release.commit,
+            archive_sha256: release.archive.sha256.ok_or_else(unverified)?,
             qq_source_sha256: source::reviewed_digest(),
             launch_software_sha256: format!("{:x}", Sha256::digest(software)),
         };

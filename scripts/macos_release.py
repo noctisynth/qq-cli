@@ -8,19 +8,27 @@ import zipfile
 from pathlib import Path
 
 
-SKILL_FILES = (
-    "SKILL.md", "references/shared.md", "references/discover.md",
-    "references/read.md", "references/send.md", "references/media.md",
-    "references/events.md", "references/runtime.md", "references/runtime-macos.md",
-    "references/account.md", "references/contact.md", "references/group.md",
-    "references/assets.md", "references/files.md",
-)
+REQUIRED_ROOT_FILES = ("qq-cli", "README.md", "LICENSE-MIT", "LICENSE-APACHE")
+FORBIDDEN_SEGMENTS = {".", "..", ".agents", "work", "runtime", "target"}
 
 
 def regular_bytes(path):
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError("Distribution inputs must be regular files")
     return path.read_bytes()
+
+
+def validate_entry_path(name):
+    if not name or name.startswith("/") or "\\" in name or any(ord(c) < 32 for c in name):
+        raise ValueError("Unsafe distribution archive path")
+    parts = name.split("/")
+    if any(not part or part in FORBIDDEN_SEGMENTS for part in parts):
+        raise ValueError("Unsafe distribution archive path")
+    if name in REQUIRED_ROOT_FILES:
+        return
+    if name.startswith("skills/qq-cli/") and len(parts) >= 3:
+        return
+    raise ValueError("Unexpected distribution archive entry: " + name)
 
 
 def executable_bytes(path):
@@ -52,17 +60,18 @@ def sources(root, executable):
     skill = root / "skills/qq-cli"
     if skill.is_symlink() or not skill.is_dir():
         raise ValueError("Skill root must be a regular directory")
-    actual = set()
-    for path in skill.rglob("*"):
+    entry_skill = skill / "SKILL.md"
+    if entry_skill.is_symlink() or not entry_skill.is_file():
+        raise ValueError("Missing required skills/qq-cli/SKILL.md")
+    for path in sorted(skill.rglob("*")):
         if path.is_symlink():
             raise ValueError("Skill links are not distribution inputs")
         if path.is_dir():
             continue
-        actual.add(path.relative_to(skill).as_posix())
-    if actual != set(SKILL_FILES):
-        raise ValueError("Skill files differ from the distribution allowlist")
-    for name in SKILL_FILES:
-        files["skills/qq-cli/" + name] = regular_bytes(skill / name)
+        relative = path.relative_to(skill).as_posix()
+        archive_name = "skills/qq-cli/" + relative
+        validate_entry_path(archive_name)
+        files[archive_name] = regular_bytes(path)
     return files
 
 
@@ -71,7 +80,10 @@ def verify(archive, checksums, expected):
     if regular_bytes(checksums) != (digest + "  " + archive.name + "\n").encode("ascii"):
         raise ValueError("Distribution checksum mismatch")
     with zipfile.ZipFile(archive) as package:
-        if sorted(package.namelist()) != sorted(expected):
+        names = package.namelist()
+        for name in names:
+            validate_entry_path(name)
+        if sorted(names) != sorted(expected):
             raise ValueError("Unexpected or duplicate distribution entries")
         for entry in package.infolist():
             mode = entry.external_attr >> 16

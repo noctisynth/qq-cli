@@ -39,7 +39,10 @@ pub(super) fn request(
     deadline: Instant,
 ) -> Result<String> {
     let request = if options.new {
-        options.request.ok_or_else(AppError::invalid)?.to_owned()
+        match options.request {
+            Some(key) => key.to_owned(),
+            None => crate::requests::ledger::ephemeral_key()?,
+        }
     } else if let Some(id) = options.instance {
         let instance = crate::storage::state::select(registry, Some(id))?;
         for_instance(context, &instance, deadline)?

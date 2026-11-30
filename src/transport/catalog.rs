@@ -1294,7 +1294,7 @@ pub fn describe(action: &ActionName) -> Description {
         parameters_known: parameter_schema.is_some(), parameter_schema,
         action: action.to_string(), base_action: base_action.into(), known, effect,
         effect_verified: effect != Effect::Unknown,
-        request_id_required: effect != Effect::Read,
+        request_id_required: false,
         parameter_shape: "object",
         source: known.then(|| format!("https://github.com/NapNeko/NapCatQQ/blob/{COMMIT}/packages/napcat-onebot/action/{}", source_file.unwrap_or("index.ts"))),
     }

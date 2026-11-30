@@ -114,13 +114,7 @@ fn macos_doctor_describes_managed_preparation_without_creating_state_or_claiming
     ]);
     assert!(output.status.success());
     let value = body(&output);
-    assert!(
-        value["data"]["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v["name"] == "compatibility" && v["result"]["state"] == "unsupported")
-    );
+    assert_eq!(value["data"]["release"]["version"], "v4.18.37");
     assert!(!root.join("state").exists());
 }
 
@@ -155,9 +149,10 @@ fn version_trial_is_explicit_and_uses_the_total_deadline() {
         assert_eq!(verify_compatibility, !extra.is_empty());
     }
     let schema = qq_cli::cli::registry::get("napcat.update").unwrap();
-    assert_eq!(
-        schema["inputSchema"]["properties"]["verify_compatibility"]["type"],
-        "boolean"
+    assert!(
+        schema["inputSchema"]["properties"]
+            .get("verify_compatibility")
+            .is_none()
     );
 }
 
@@ -195,8 +190,12 @@ fn macos_version_limits_refuse_before_credentials_and_keep_the_registered_run() 
     std::fs::write(&config, r#"{"stateDir":"state"}"#).unwrap();
     for (args, code) in [
         (
-            vec!["napcat", "update", "--version", "4.18.37"],
+            vec!["napcat", "update", "--version", "latest"],
             "VERSION_UNSUPPORTED",
+        ),
+        (
+            vec!["napcat", "update", "--version", "4.18.37"],
+            "INSTALLATION_NOT_FOUND",
         ),
         (
             vec!["napcat", "update", "--version", "4.18.41"],
@@ -228,30 +227,28 @@ fn macos_version_limits_refuse_before_credentials_and_keep_the_registered_run() 
 }
 
 #[test]
-fn startup_trial_requires_explicit_new_instance_and_stable_operation_key() {
-    assert!(Cli::try_parse_from(["qq-cli", "napcat", "start", "--verify-compatibility"]).is_err());
-    assert!(
-        Cli::try_parse_from([
+fn deprecated_verify_compatibility_flag_remains_accepted_as_noop() {
+    for args in [
+        vec!["qq-cli", "napcat", "start", "--verify-compatibility"],
+        vec![
             "qq-cli",
             "napcat",
             "start",
             "--verify-compatibility",
-            "--new"
-        ])
-        .is_err()
-    );
-    assert!(
-        Cli::try_parse_from([
+            "--new",
+        ],
+        vec![
             "qq-cli",
             "napcat",
             "start",
             "--verify-compatibility",
             "--new",
             "--request-id",
-            "synthetic-trial"
-        ])
-        .is_ok()
-    );
+            "synthetic-trial",
+        ],
+    ] {
+        assert!(Cli::try_parse_from(args).is_ok());
+    }
 }
 
 #[test]
@@ -402,23 +399,8 @@ fn semantic_validation_precedes_config_or_message_input_access() {
             "send",
             "--conversation",
             "group:10001",
-            "--stdin",
-        ],
-        vec![
-            "message",
-            "send",
-            "--conversation",
-            "group:10001",
             "--request-id",
             "task-001",
-        ],
-        vec![
-            "message",
-            "send",
-            "--conversation",
-            "group:10001",
-            "--text-file",
-            "missing-input.txt",
         ],
         vec!["message", "export", "--output", "output.ndjson"],
         vec!["napcat", "uninstall", "../unrelated"],
@@ -439,9 +421,8 @@ fn semantic_validation_precedes_config_or_message_input_access() {
 }
 
 #[test]
-fn instances_require_an_explicit_creation_key_only_for_new_creation() {
+fn creation_request_id_is_optional_for_new_and_rejected_without_new() {
     for args in [
-        vec!["qq-cli", "napcat", "start", "--new"],
         vec!["qq-cli", "napcat", "start", "--request-id", "task-001"],
         vec![
             "qq-cli",
@@ -455,6 +436,7 @@ fn instances_require_an_explicit_creation_key_only_for_new_creation() {
         assert!(Cli::try_parse_from(args).is_err());
     }
     assert!(Cli::try_parse_from(["qq-cli", "napcat", "start"]).is_ok());
+    assert!(Cli::try_parse_from(["qq-cli", "napcat", "start", "--new"]).is_ok());
     assert!(
         Cli::try_parse_from([
             "qq-cli",

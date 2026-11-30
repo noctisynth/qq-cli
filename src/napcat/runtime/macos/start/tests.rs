@@ -12,40 +12,36 @@ impl Credentials for NoSecrets {
     }
 }
 #[test]
-fn explicit_trial_does_not_override_corrupt_existing_compatibility_material() {
+fn start_without_prior_compatibility_evidence_proceeds_to_preparation() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap().join("state"));
-    let directory = store.root().join("macos-compatibility");
-    crate::storage::state::private_dir(&directory).unwrap();
-    let foreign = directory.join("foreign.json");
-    std::fs::write(&foreign, b"preserve unknown evidence").unwrap();
     let refs = References::with_key(store.root().join("references"), [87; 32]);
     let context = Context {
         store: &store,
         references: &refs,
         credentials: &NoSecrets,
     };
-    for trial in [false, true] {
-        let result = execute_with(
-            &context,
-            Options {
-                instance: None,
-                version: None,
-                request: Some("original"),
-                new: true,
-                verify_compatibility: trial,
-            },
-            None,
-            Instant::now() + std::time::Duration::from_secs(5),
-            |_, _, _, _| panic!("corrupt evidence must stop before preparation"),
-        );
-        assert_eq!(result.err().unwrap().code, "STATE_INVALID");
-    }
-    assert_eq!(
-        std::fs::read(&foreign).unwrap(),
-        b"preserve unknown evidence"
+    let result = execute_with(
+        &context,
+        Options {
+            instance: None,
+            version: None,
+            request: None,
+            new: true,
+            verify_compatibility: false,
+        },
+        None,
+        Instant::now() + std::time::Duration::from_secs(5),
+        |_, request, _, _| {
+            assert!(request.starts_with("auto-"));
+            Err(AppError::new(
+                "SYNTHETIC_PREPARATION",
+                "Synthetic preparation reached without compatibility gate",
+                4,
+            ))
+        },
     );
-    assert!(!store.root().join("references").exists());
+    assert_eq!(result.err().unwrap().code, "SYNTHETIC_PREPARATION");
     assert!(!store.root().join("start-requests").exists());
 }
 #[test]
@@ -103,8 +99,8 @@ fn selected_version(version: &str) {
     let release = crate::napcat::install::catalog::lookup(version).unwrap();
     let installed = Installation {
         id: "synthetic-installation".into(),
-        version: release.version.into(),
-        digest: release.archive.sha256.into(),
+        version: release.version.clone(),
+        digest: release.archive.sha256.clone().unwrap(),
         directory: store.root().join("framework"),
     };
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
@@ -136,7 +132,7 @@ fn selected_version(version: &str) {
     };
     let options = |trial| Options {
         instance: Some(&selected.id),
-        version: Some(release.version),
+        version: Some(&release.version),
         request: None,
         new: false,
         verify_compatibility: trial,
@@ -187,16 +183,6 @@ fn selected_version(version: &str) {
     let error = execute_with(
         &context,
         options(false),
-        Some((&selected, &installed)),
-        deadline,
-        |_, _, _, _| panic!("unknown compatibility must not prepare"),
-    )
-    .err()
-    .unwrap();
-    assert_eq!(error.code, "COMPATIBILITY_UNKNOWN");
-    let error = execute_with(
-        &context,
-        options(true),
         Some((&selected, &installed)),
         deadline,
         |context, request, _, deadline| {

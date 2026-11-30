@@ -134,9 +134,7 @@ pub fn verify_prepared(
 ) -> Result<Prepared> {
     crate::core::deadline::check(deadline)?;
     let mut plan = plan.clone();
-    plan.version = crate::napcat::install::catalog::lookup(&plan.version)?
-        .version
-        .into();
+    plan.version = crate::napcat::install::catalog::lookup(&plan.version)?.version;
     plan.ports.validate()?;
     let id = identity(&plan.instance_id, &plan.run_id)?;
     let (installation_id, installation_digest) =
@@ -223,9 +221,7 @@ pub fn prepare(
         ));
     }
     let mut plan = plan.clone();
-    plan.version = crate::napcat::install::catalog::lookup(&plan.version)?
-        .version
-        .into();
+    plan.version = crate::napcat::install::catalog::lookup(&plan.version)?.version;
     plan.ports.validate()?;
     let id = identity(&plan.instance_id, &plan.run_id)?;
     eligible(&store.read()?, &plan)?;

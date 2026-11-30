@@ -275,16 +275,16 @@ fn a_large_member_manifest_remains_authenticated_above_the_message_reference_bud
         writer.write_all(b"synthetic member").unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
-    let digest = Box::leak(format!("{:x}", Sha256::digest(&bytes)).into_boxed_str());
+    let digest = format!("{:x}", Sha256::digest(&bytes));
     let release = Release {
-        version: "v0.0.0",
-        commit: "synthetic-owned-source",
-        url: "https://invalid.example/synthetic-owned.zip",
+        version: "v0.0.0".into(),
+        commit: "synthetic-owned-source".into(),
+        url: "https://invalid.example/synthetic-owned.zip".into(),
         archive: Expected {
-            bytes: bytes.len() as u64,
-            sha256: digest,
-            files: 680,
-            required: &[],
+            bytes: Some(bytes.len() as u64),
+            sha256: Some(digest),
+            files: Some(680),
+            required: Vec::new(),
         },
         authorization_evidence: Some("original synthetic fixture"),
     };
@@ -429,4 +429,61 @@ fn a_different_parent_with_the_same_leaf_name_is_not_an_installation_alias() {
             .code,
         "INSTALLATION_MODIFIED"
     );
+}
+
+#[test]
+fn unpinned_explicit_semver_version_imports_verifies_and_rejects_missing_entrypoints() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::new(temp.path().join("state"));
+    let refs = References::with_key(store.root().join("references"), [93; 32]);
+    let release = qq_cli::napcat::install::catalog::lookup("v4.19.0").unwrap();
+    let mut bad_zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    bad_zip
+        .start_file("readme.txt", SimpleFileOptions::default())
+        .unwrap();
+    bad_zip.write_all(b"not napcat").unwrap();
+    let bad_bytes = bad_zip.finish().unwrap().into_inner();
+    assert_eq!(
+        installation::import(Cursor::new(bad_bytes), &release, &store, &refs, deadline())
+            .err()
+            .unwrap()
+            .code,
+        "ARTIFACT_INCOMPLETE"
+    );
+    let mut good_zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, body) in [
+        ("package.json", b"{}".as_slice()),
+        ("nativeLoader.cjs", b"module.exports = {};".as_slice()),
+    ] {
+        good_zip
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        good_zip.write_all(body).unwrap();
+    }
+    let good_bytes = good_zip.finish().unwrap().into_inner();
+    let first = serde_json::to_value(
+        installation::import(
+            Cursor::new(&good_bytes),
+            &release,
+            &store,
+            &refs,
+            deadline(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(first["data"]["version"], "v4.19.0");
+    assert_eq!(first["data"]["cached"], false);
+    let second = serde_json::to_value(
+        installation::import(
+            Cursor::new(&good_bytes),
+            &release,
+            &store,
+            &refs,
+            deadline(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(second["data"]["cached"], true);
 }

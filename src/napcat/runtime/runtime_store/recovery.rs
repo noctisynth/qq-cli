@@ -116,7 +116,7 @@ pub fn recover_control(
         return Err(credential_conflict());
     }
     let bundle = Bundle::restore(
-        version,
+        &version,
         owned.plan.ports,
         secrets.api,
         secrets.control,

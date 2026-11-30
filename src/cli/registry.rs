@@ -60,7 +60,7 @@ pub fn describe(path: &str) -> Result<Description> {
     let mut required = Vec::new();
     for arg in selected.get_arguments() {
         let id = arg.get_id().as_str();
-        if matches!(arg.get_action(), ArgAction::Help | ArgAction::Version) {
+        if matches!(arg.get_action(), ArgAction::Help | ArgAction::Version) || arg.is_hide_set() {
             continue;
         }
         let mut property = crate::cli::input_schema::property(arg)?;
@@ -148,26 +148,23 @@ pub fn describe(path: &str) -> Result<Description> {
             || crate::cli::assets::is_mutation(path)
             || crate::cli::group::is_mutation(path)
             || crate::cli::contact::is_mutation(path)
-        {
-            "required unless dry-run"
-        } else if matches!(path, "api.call" | "api.stream") {
-            "required for writes or unknown effects unless dry-run"
-        } else if matches!(
-            path,
-            "message.forward"
-                | "message.send"
-                | "message.reply"
-                | "message.recall"
-                | "message.transcribe"
-                | "message.react"
-                | "message.click"
-                | "message.essence"
-                | "message.todo"
-                | "message.mark-read"
-        ) {
-            "required unless dry-run"
-        } else if path == "napcat.start" {
-            "required for --new"
+            || matches!(
+                path,
+                "api.call"
+                    | "api.stream"
+                    | "message.forward"
+                    | "message.send"
+                    | "message.reply"
+                    | "message.recall"
+                    | "message.transcribe"
+                    | "message.react"
+                    | "message.click"
+                    | "message.essence"
+                    | "message.todo"
+                    | "message.mark-read"
+                    | "napcat.start"
+            ) {
+            "optional"
         } else {
             "not required"
         },

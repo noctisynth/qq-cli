@@ -35,10 +35,10 @@ fn verified_archive_has_an_owned_manifest_and_failure_leaves_no_partial_tree() {
     let hash = digest(&bytes);
     let loader = digest(b"synthetic loader bytes");
     let expected = Expected {
-        bytes: bytes.len() as u64,
-        sha256: &hash,
-        files: 2,
-        required: &[("loader.exe", &loader)],
+        bytes: Some(bytes.len() as u64),
+        sha256: Some(hash),
+        files: Some(2),
+        required: vec![("loader.exe".into(), loader.clone())],
     };
     let prepared =
         archive::prepare(Cursor::new(&bytes), &expected, temp.path(), deadline()).unwrap();
@@ -51,7 +51,7 @@ fn verified_archive_has_an_owned_manifest_and_failure_leaves_no_partial_tree() {
     drop(prepared);
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     let bad = Expected {
-        sha256: &"0".repeat(64),
+        sha256: Some("0".repeat(64)),
         ..expected
     };
     assert_eq!(
@@ -96,10 +96,10 @@ fn traversal_windows_aliases_case_collisions_and_symlinks_are_rejected() {
     for bytes in cases {
         let hash = digest(&bytes);
         let expected = Expected {
-            bytes: bytes.len() as u64,
-            sha256: &hash,
-            files: 1,
-            required: &[],
+            bytes: Some(bytes.len() as u64),
+            sha256: Some(hash),
+            files: Some(1),
+            required: Vec::new(),
         };
         assert_eq!(
             archive::prepare(Cursor::new(bytes), &expected, temp.path(), deadline())
@@ -118,10 +118,10 @@ fn missing_pinned_members_file_count_deadline_and_resource_limits_fail_closed() 
     let bytes = zip(&[("file.txt", b"sample")]);
     let hash = digest(&bytes);
     let expected = Expected {
-        bytes: bytes.len() as u64,
-        sha256: &hash,
-        files: 1,
-        required: &[("missing.exe", &hash)],
+        bytes: Some(bytes.len() as u64),
+        sha256: Some(hash.clone()),
+        files: Some(1),
+        required: vec![("missing.exe".into(), hash)],
     };
     assert_eq!(
         archive::prepare(Cursor::new(&bytes), &expected, temp.path(), deadline())
@@ -131,7 +131,7 @@ fn missing_pinned_members_file_count_deadline_and_resource_limits_fail_closed() 
         "ARTIFACT_INCOMPLETE"
     );
     let expected = Expected {
-        required: &[],
+        required: Vec::new(),
         ..expected
     };
     assert_eq!(
@@ -142,8 +142,8 @@ fn missing_pinned_members_file_count_deadline_and_resource_limits_fail_closed() 
         "DEADLINE"
     );
     let huge = Expected {
-        bytes: 65 * 1024 * 1024,
-        ..expected
+        bytes: Some(65 * 1024 * 1024),
+        ..expected.clone()
     };
     assert_eq!(
         archive::prepare(Cursor::new(&bytes), &huge, temp.path(), deadline())
@@ -153,7 +153,7 @@ fn missing_pinned_members_file_count_deadline_and_resource_limits_fail_closed() 
         "ARCHIVE_UNSAFE"
     );
     let wrong_count = Expected {
-        files: 2,
+        files: Some(2),
         ..expected
     };
     assert_eq!(
@@ -173,10 +173,10 @@ fn missing_pinned_members_file_count_deadline_and_resource_limits_fail_closed() 
         invalid[position + offset..position + offset + 4].copy_from_slice(&value.to_le_bytes());
         let hash = digest(&invalid);
         let expected = Expected {
-            bytes: invalid.len() as u64,
-            sha256: &hash,
-            files: 1,
-            required: &[],
+            bytes: Some(invalid.len() as u64),
+            sha256: Some(hash),
+            files: Some(1),
+            required: Vec::new(),
         };
         assert_eq!(
             archive::prepare(Cursor::new(invalid), &expected, temp.path(), deadline())
@@ -190,23 +190,27 @@ fn missing_pinned_members_file_count_deadline_and_resource_limits_fail_closed() 
 }
 
 #[test]
-fn catalog_is_exact_and_records_unresolved_authorization_without_treating_download_as_permission() {
-    for version in ["latest", "4.18.39", "vv4.18.38", ""] {
+fn catalog_pins_recommended_versions_and_accepts_explicit_semver_versions() {
+    for version in ["latest", "vv4.18.38", "../4.18.38", ""] {
         assert!(qq_cli::napcat::install::catalog::lookup(version).is_err());
     }
+    let custom = qq_cli::napcat::install::catalog::lookup("4.18.39").unwrap();
+    assert_eq!(custom.version, "v4.18.39");
+    assert!(custom.archive.sha256.is_none());
+    assert!(custom.url.ends_with("/v4.18.39/NapCat.Framework.zip"));
     for version in [
         "v4.18.41", "4.18.41", "v4.18.38", "4.18.38", "v4.18.37", "4.18.37",
     ] {
         let release = qq_cli::napcat::install::catalog::lookup(version).unwrap();
-        assert_eq!(release.archive.files, 680);
+        assert_eq!(release.archive.files, Some(680));
         assert_eq!(
             release.archive.bytes,
-            match release.version {
+            Some(match release.version.as_str() {
                 "v4.18.41" => 36_738_019,
                 "v4.18.38" => 36_728_573,
                 "v4.18.37" => 36_723_625,
                 _ => unreachable!(),
-            }
+            })
         );
         assert!(release.authorization_evidence.is_none());
         assert!(
@@ -229,6 +233,7 @@ fn catalog_is_exact_and_records_unresolved_authorization_without_treating_downlo
             .find(|(name, _)| *name == "napcat.mjs")
             .unwrap()
             .1
+            .clone()
     };
     assert_ne!(payload(&current), payload(&previous));
 }

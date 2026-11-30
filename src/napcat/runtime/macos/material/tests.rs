@@ -53,7 +53,7 @@ fn setup_version(version: &str) -> (tempfile::TempDir, Store, References, Plan, 
     let plan = Plan {
         instance_id: "instance".into(),
         run_id: "run".into(),
-        version: release.version.into(),
+        version: release.version.clone(),
         ports: Ports {
             http: 24001,
             events: 24002,
@@ -63,8 +63,8 @@ fn setup_version(version: &str) -> (tempfile::TempDir, Store, References, Plan, 
     let mut tx = store.transaction(deadline()).unwrap();
     tx.registry.installations.push(Installation {
         id: "install".into(),
-        version: release.version.into(),
-        digest: release.archive.sha256.into(),
+        version: release.version.clone(),
+        digest: release.archive.sha256.clone().unwrap(),
         directory: base.join("framework"),
     });
     tx.registry.instances.push(Instance {

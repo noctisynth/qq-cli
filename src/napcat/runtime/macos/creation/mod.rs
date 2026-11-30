@@ -77,7 +77,7 @@ fn select(tx: &Transaction<'_>, id: &str) -> Result<Installation> {
     let release = super::release::lookup(&selected.version).map_err(|_| invalid())?;
     if found.next().is_some()
         || selected.version != release.version
-        || selected.digest != release.archive.sha256
+        || !release.matches_digest(&selected.digest)
     {
         return Err(invalid());
     }

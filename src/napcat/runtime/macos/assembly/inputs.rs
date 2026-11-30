@@ -40,7 +40,7 @@ pub(super) fn digest(
         source_executable: &source.application().executable,
         source_tree: source.inventory().fingerprint(),
         source_dmg: (source::DMG_URL, source::DMG_BYTES, source::DMG_SHA256),
-        framework_provenance: (release.version, release.commit, release.url),
+        framework_provenance: (&release.version, &release.commit, &release.url),
         layout: (layout.directory(), layout.fingerprint()),
         roles: source.signing_roles_digest(),
         adapter: (adapter.digest(), adapter.entry()),

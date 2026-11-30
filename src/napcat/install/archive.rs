@@ -17,11 +17,12 @@ const MAX_COMPRESSED: u64 = 64 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 512 * 1024 * 1024;
 const MAX_MEMBER: u64 = 128 * 1024 * 1024;
 
-pub struct Expected<'a> {
-    pub bytes: u64,
-    pub sha256: &'a str,
-    pub files: usize,
-    pub required: &'a [(&'a str, &'a str)],
+#[derive(Clone)]
+pub struct Expected {
+    pub bytes: Option<u64>,
+    pub sha256: Option<String>,
+    pub files: Option<usize>,
+    pub required: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -34,24 +35,30 @@ pub struct Member {
 
 pub struct Prepared {
     pub directory: TempDir,
+    pub archive_sha256: String,
     pub members: Vec<Member>,
     pub expanded_bytes: u64,
 }
 
 pub fn prepare(
     mut reader: impl Read,
-    expected: &Expected<'_>,
+    expected: &Expected,
     parent: &Path,
     deadline: Instant,
 ) -> Result<Prepared> {
     reject_links(parent)?;
-    if expected.bytes > MAX_COMPRESSED || expected.files > 4096 || expected.files == 0 {
+    if expected.bytes.is_some_and(|b| b > MAX_COMPRESSED)
+        || expected.files.is_some_and(|f| f > 4096 || f == 0)
+    {
         return Err(archive_error());
     }
     let mut snapshot = NamedTempFile::new_in(parent).map_err(|_| AppError::storage())?;
     restrict_private(snapshot.path())?;
     let (bytes, hash) = copy_hash(&mut reader, &mut snapshot, MAX_COMPRESSED, deadline)?;
-    if bytes != expected.bytes || hash != expected.sha256 {
+    if bytes == 0
+        || expected.bytes.is_some_and(|b| bytes != b)
+        || expected.sha256.as_deref().is_some_and(|h| hash != h)
+    {
         return Err(AppError::new(
             "ARTIFACT_MISMATCH",
             "Archive length or SHA-256 does not match the pinned artifact.",
@@ -146,23 +153,36 @@ pub fn prepare(
         });
     }
     members.sort_by(|left, right| left.path.cmp(&right.path));
-    if members.len() != expected.files {
+    if members.is_empty() || expected.files.is_some_and(|files| members.len() != files) {
         return Err(archive_error());
     }
-    for (path, hash) in expected.required {
-        if !members
-            .iter()
-            .any(|member| member.path == *path && member.sha256 == *hash)
-        {
-            return Err(AppError::new(
-                "ARTIFACT_INCOMPLETE",
-                "Archive is missing a pinned required member or its digest differs.",
-                4,
-            ));
+    if expected.sha256.is_none() && expected.required.is_empty() {
+        for required_path in ["package.json", "nativeLoader.cjs"] {
+            if !members.iter().any(|member| member.path == required_path) {
+                return Err(AppError::new(
+                    "ARTIFACT_INCOMPLETE",
+                    "Archive is missing a required NapCat Framework entry file.",
+                    4,
+                ));
+            }
+        }
+    } else {
+        for (path, hash) in &expected.required {
+            if !members
+                .iter()
+                .any(|member| member.path == *path && member.sha256 == *hash)
+            {
+                return Err(AppError::new(
+                    "ARTIFACT_INCOMPLETE",
+                    "Archive is missing a pinned required member or its digest differs.",
+                    4,
+                ));
+            }
         }
     }
     Ok(Prepared {
         directory,
+        archive_sha256: hash,
         members,
         expanded_bytes,
     })

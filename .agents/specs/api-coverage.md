@@ -21,7 +21,7 @@
 - **`api call <action> [--params-file <file> | --stdin] [--request-id <key>] [--dry-run] [--timeout <s>]`**：
   - `<action>` 为 1–128 字节 ASCII 协议名（字母、数字、`_` 及可选单个前导 `.`；禁止路径分隔符、百分号编码、空白、控制字符、`:` 与 `..`），兼容大小写（如 `ArkSharePeer`）。已知 `_async`/`_rate_limited` 后缀按基础名分类。
   - 参数源互斥，省略时默认 `{}`；严格校验语法、精确数值与重复键。
-  - 未知 action 按写效应做权限校验（不用 `get_` 前缀推定只读），受限 `targets` 无法证明范围时拒绝调用；`--request-id` 按 [specs/cli.md](cli.md#可选幂等写入与去重) 作为可选幂等键（*当前 `v0.2.3` 仍强制写/未知效应提供 `--request-id`，Phase 1 放开*）。
+  - 未知 action 按写效应做权限校验（不用 `get_` 前缀推定只读），受限 `targets` 无法证明范围时拒绝调用；`--request-id` 按 [specs/cli.md](cli.md#可选幂等写入与去重) 作为可选幂等键。
   - 动态 `params`/`result` 仅限 `core/contracts/api/json.rs`，保真上游 `status`/`retcode`/`data` 与未知字段。
 - **`api stream <action>`**：有界原生流式入口，经 `transport/stream` 逐帧回调并受身份与分块预算约束；`file stage` 与流式下载在领域层核对上传确认与下载完成。
 

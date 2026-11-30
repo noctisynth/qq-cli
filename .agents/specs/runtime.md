@@ -10,13 +10,13 @@
 
 ## 安装、校验与卸载
 
-- **推荐版本与自由扩展**：内置推荐版本目录（记录默认版本及已核验 SHA-256，用于一键安装与强校验）；同时支持用户通过 `napcat install --version <ver>` 显式下载任意 GitHub Release 版本，或通过 `--from <archive>` 导入本地压缩包。*当前 `v0.2.3` 的 `napcat/install/catalog.rs` 仍硬锁 3 个版本并拒绝其他版本（Phase 1 放开）。*
+- **推荐版本与自由扩展**：内置推荐版本目录（记录默认版本及已核验 SHA-256，用于一键安装与强校验）；同时支持用户通过 `napcat install --version <ver>` 显式下载任意 semver GitHub Release 版本，或通过 `--from <archive>` 导入本地压缩包。
 - **显式获取与解包保护**：`start`/`update` 不隐式联网新增 NapCat 安装。在线下载仅允许 GitHub HTTPS，禁用代理与自动重试；解包时校验路径穿越、符号链接与体积上限（压缩包 ≤64 MiB、展开 ≤512 MiB、单成员 ≤128 MiB、≤4096 成员），不执行包内脚本。
 - **卸载**：`napcat uninstall` 在锁内检查是否有实例仍引用该安装（含已停止实例与回滚目标），确认无引用后清理该安装目录，不触碰原始导入文件或 QQ 数据。
 
 ## 诊断与兼容策略
 
-- **不设兼容实证硬门禁**：不再在 `start` / `update` 时因缺少本地实证而返回 `COMPATIBILITY_UNKNOWN` 拦截启动，也不再要求 `--verify-compatibility` 试验仪式或持久化 `k1`/`k2` 签名实证表。*当前 `v0.2.3` 仍存在 `COMPATIBILITY_UNKNOWN` 与 `k1`/`k2` 门禁（Phase 1 移除）。*
+- **不设兼容实证硬门禁**：不再在 `start` / `update` 时因缺少本地实证而返回 `COMPATIBILITY_UNKNOWN` 拦截启动，也不再要求 `--verify-compatibility` 试验仪式（CLI 保留隐藏兼容空参数）或 `k1`/`k2` 启动门禁；显式不兼容状态仍会阻断。
 - **只读 `doctor`**：报告本机 QQ 发现、已安装 NapCat、当前实例连接与版本一致性；许可状态按 [evidence/upstream-napcat.md](../evidence/upstream-napcat.md#许可与工程策略) 仅作诊断信息。
 
 ## 本地状态与凭据存储

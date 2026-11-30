@@ -117,7 +117,10 @@ pub fn execute<B: Backend>(
             account: info.account,
         }));
     }
-    let key = key.ok_or_else(AppError::invalid)?;
+    let unknown_err = || {
+        key.map(ledger::unknown)
+            .unwrap_or_else(ledger::unknown_unkeyed)
+    };
     // A known cached outcome is available without probing an offline backend.
     let account = match &session.instance.account {
         Some(account) => account.clone(),
@@ -134,19 +137,23 @@ pub fn execute<B: Backend>(
     {
         return Err(account_changed());
     }
-    let intent = match ledger::begin(
-        store,
-        key,
-        plan.operation(),
-        &scope,
-        &plan.fingerprint(&attachment_fingerprints),
-        deadline,
-    )? {
-        Begin::Existing(record) => return result(record, true, &plan.conversation),
-        Begin::Fresh(intent) => intent,
+    let intent = if let Some(key) = key {
+        match ledger::begin(
+            store,
+            key,
+            plan.operation(),
+            &scope,
+            &plan.fingerprint(&attachment_fingerprints),
+            deadline,
+        )? {
+            Begin::Existing(record) => return result(record, true, &plan.conversation),
+            Begin::Fresh(intent) => Some(intent),
+        }
+    } else {
+        None
     };
     let mut retained = Vec::new();
-    // The durable intent exists before any write. Re-check after waiting for the process lock.
+    // Re-check live identity and source references before issuing the write.
     let preflight = (|| {
         let info = session.verify(deadline)?;
         if info.account != scope.account {
@@ -161,12 +168,19 @@ pub fn execute<B: Backend>(
             )?;
         }
         validate_mentions(&plan, session, &info.account, deadline)?;
+        let ephemeral = if intent.is_none() && !snapshots.is_empty() {
+            Some(ledger::ephemeral_key()?)
+        } else {
+            None
+        };
         for snapshot in snapshots.drain(..) {
-            retained.push(snapshot.retain_for_intent(
-                &intent,
-                references.ok_or_else(AppError::storage)?,
-                deadline,
-            )?);
+            let refs = references.ok_or_else(AppError::storage)?;
+            if let Some(intent) = &intent {
+                retained.push(snapshot.retain_for_intent(intent, refs, deadline)?);
+            } else {
+                let id = ephemeral.as_deref().ok_or_else(AppError::storage)?;
+                retained.push(snapshot.retain(store, refs, id, &scope, deadline)?);
+            }
         }
         if Instant::now() >= deadline {
             return Err(AppError::new(
@@ -178,12 +192,14 @@ pub fn execute<B: Backend>(
         Ok(())
     })();
     if let Err(mut error) = preflight {
-        intent.finish(
-            Outcome::Rejected,
-            Some(json!({"code":error.code,"attempted":false})),
-        )?;
+        if let Some(intent) = intent {
+            intent.finish(
+                Outcome::Rejected,
+                Some(json!({"code":error.code,"attempted":false})),
+            )?;
+        }
         error.outcome = Some(crate::core::contracts::write::Outcome::Rejected);
-        error.request_id = Some(key.into());
+        error.request_id = key.map(str::to_owned);
         return Err(error.with_scope(scope.clone()));
     }
     let (action, id_key, id) = match &plan.conversation {
@@ -239,38 +255,59 @@ pub fn execute<B: Backend>(
                 serde_json::to_value(receipt).map_err(|_| AppError::protocol())?
             }
             None => {
-                intent.finish(Outcome::Unknown, uncertain)?;
-                return Err(ledger::unknown(key).with_scope(scope.clone()));
+                if let Some(intent) = intent {
+                    intent.finish(Outcome::Unknown, uncertain)?;
+                }
+                return Err(unknown_err().with_scope(scope.clone()));
             }
         },
         Err(error) => {
             // A backend error can occur after sending. Only HTTP authentication refusal is known not to execute the action.
             if error.code == "BACKEND_AUTH" {
-                intent.finish(
-                    Outcome::Rejected,
-                    Some(json!({"code":error.code,"attempted":true})),
-                )?;
+                if let Some(intent) = intent {
+                    intent.finish(
+                        Outcome::Rejected,
+                        Some(json!({"code":error.code,"attempted":true})),
+                    )?;
+                }
                 let mut error = error;
                 error.outcome = Some(crate::core::contracts::write::Outcome::Rejected);
-                error.request_id = Some(key.into());
+                error.request_id = key.map(str::to_owned);
                 return Err(error.with_scope(scope.clone()));
             }
-            intent.finish(Outcome::Unknown, uncertain)?;
-            return Err(ledger::unknown(key).with_scope(scope.clone()));
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Unknown, uncertain)?;
+            }
+            return Err(unknown_err().with_scope(scope.clone()));
         }
     };
     match session.verify(deadline) {
         Ok(after) if after.account == scope.account => (),
         _ => {
-            intent.finish(Outcome::Unknown, Some(receipt))?;
-            return Err(ledger::unknown(key).with_scope(scope.clone()));
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Unknown, Some(receipt))?;
+            }
+            return Err(unknown_err().with_scope(scope.clone()));
         }
     }
-    result(
-        intent.finish(Outcome::Accepted, Some(receipt))?,
-        false,
-        &plan.conversation,
-    )
+    if let Some(intent) = intent {
+        result(
+            intent.finish(Outcome::Accepted, Some(receipt))?,
+            false,
+            &plan.conversation,
+        )
+    } else {
+        crate::messaging::receipts::validate(&receipt, Some(&plan.conversation))
+            .map_err(|error| error.with_scope(scope.clone()))?;
+        let receipt: Receipt = serde_json::from_value(receipt).map_err(|_| AppError::protocol())?;
+        Ok(Envelope::typed(Accepted {
+            request_id: None,
+            outcome: AcceptedOutcome::Accepted,
+            cached: false,
+            receipt,
+        })
+        .scoped(scope))
+    }
 }
 
 /// Resolve explicit mentions once per attempt; cached receipts do not depend on current membership.
@@ -341,7 +378,7 @@ fn result(record: Record, cached: bool, expected: &Conversation) -> Result<Envel
                 serde_json::from_value(record.receipt.ok_or_else(AppError::protocol)?)
                     .map_err(|_| AppError::protocol())?;
             Ok(Envelope::typed(Accepted {
-                request_id: LocalId::new(&record.request_id)?,
+                request_id: Some(LocalId::new(&record.request_id)?),
                 outcome: AcceptedOutcome::Accepted,
                 cached,
                 receipt,

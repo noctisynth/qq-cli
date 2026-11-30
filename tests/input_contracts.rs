@@ -34,7 +34,7 @@ fn parser_types_and_shared_rules_agree_for_valid_and_invalid_agent_calls() {
         "napcat.start",
         vec!["napcat", "start", "--new"],
         json!({"new":true}),
-        false,
+        true,
     );
     check(
         "napcat.start",
@@ -165,6 +165,8 @@ fn parser_types_and_shared_rules_agree_for_valid_and_invalid_agent_calls() {
         json!({"conversation":"group:20001","dry_run":true,"text":oversized}),
         false,
     );
+    // Individual attachment arrays stay capped at 16 in JSON Schema without combinatorial explosion;
+    // combined attachment count across image/file/voice is enforced by CLI semantic validation.
     let mut args = vec![
         "message",
         "send",
@@ -172,14 +174,26 @@ fn parser_types_and_shared_rules_agree_for_valid_and_invalid_agent_calls() {
         "group:20001",
         "--dry-run",
     ];
-    for _ in 0..16 {
+    for _ in 0..17 {
         args.extend(["--image", "synthetic.png"]);
     }
-    args.extend(["--voice", "synthetic.silk"]);
     check(
         "message.send",
         args,
-        json!({"conversation":"group:20001","dry_run":true,"image":vec!["synthetic.png";16],"voice":["synthetic.silk"]}),
+        json!({"conversation":"group:20001","dry_run":true,"image":vec!["synthetic.png";17]}),
         false,
     );
+    let mut mixed = vec![
+        "qq-cli",
+        "message",
+        "send",
+        "--conversation",
+        "group:20001",
+        "--dry-run",
+    ];
+    for _ in 0..16 {
+        mixed.extend(["--image", "synthetic.png"]);
+    }
+    mixed.extend(["--voice", "synthetic.silk"]);
+    assert!(Cli::try_parse_from(mixed).unwrap().validate().is_err());
 }

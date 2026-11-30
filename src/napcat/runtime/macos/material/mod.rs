@@ -134,7 +134,7 @@ fn scope(tx: &Transaction<'_>, plan: &Plan) -> Result<(Instance, Installation)> 
     let installation = found.next().ok_or_else(invalid)?;
     if found.next().is_some()
         || installation.version != release.version
-        || installation.digest != release.archive.sha256
+        || !release.matches_digest(&installation.digest)
     {
         return Err(invalid());
     }

@@ -38,8 +38,8 @@ fn setup() -> (tempfile::TempDir, Store, References, Memory, Plan) {
     let release = catalog::lookup("4.18.41").unwrap();
     let installed = Installation {
         id: "install".into(),
-        version: release.version.into(),
-        digest: release.archive.sha256.into(),
+        version: release.version.clone(),
+        digest: release.archive.sha256.clone().unwrap(),
         directory: store.root().join("framework"),
     };
     let mut tx = store.transaction(end()).unwrap();

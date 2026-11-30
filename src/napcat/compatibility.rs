@@ -57,15 +57,15 @@ impl Key {
                 .archive
                 .required
                 .iter()
-                .find(|(path, _)| *path == name)
-                .map(|(_, digest)| (*digest).to_owned())
+                .find(|(path, _)| path == name)
+                .map(|(_, digest)| digest.clone())
         };
         Some(Self {
             host,
             mode: "framework_native".into(),
-            napcat_version: release.version.into(),
-            commit: release.commit.into(),
-            archive_sha256: release.archive.sha256.into(),
+            napcat_version: release.version.clone(),
+            commit: release.commit.clone(),
+            archive_sha256: release.archive.sha256.clone()?,
             launcher_sha256: required("napimain.exe")?,
             loader_sha256: required("napiloader.dll")?,
             qq_version: qq.version.clone(),

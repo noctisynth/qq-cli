@@ -47,7 +47,7 @@ fn reviewed_tool_metadata_exposes_wire_payloads_secrets_and_native_limitations_o
                 "read"
             }
         );
-        assert_eq!(v["data"]["requestIdRequired"], action == "send_packet");
+        assert_eq!(v["data"]["requestIdRequired"], false);
         assert_eq!(
             v["data"]["sensitiveResult"],
             matches!(

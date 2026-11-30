@@ -61,8 +61,8 @@ fn setup(root: &Path) -> (Store, References, Release, Vec<Witness>, Original, In
     if tx.registry.installations.is_empty() {
         tx.registry.installations.push(Installation {
             id: "original-installation".into(),
-            version: release.version.into(),
-            digest: release.archive.sha256.into(),
+            version: release.version.clone(),
+            digest: release.archive.sha256.clone().unwrap(),
             directory: root.join("original-installation"),
         });
         tx.commit().unwrap();
@@ -197,7 +197,7 @@ fn automatic_preparation_requires_the_exact_signed_instance_and_run() {
     let temp = tempfile::tempdir().unwrap();
     let (store, refs, release, witnesses, probe, inputs) = setup(temp.path());
     let Selection::Create { request_id } =
-        default_start::select(&store, &refs, release.version, deadline()).unwrap()
+        default_start::select(&store, &refs, &release.version, deadline()).unwrap()
     else {
         panic!("creation")
     };
@@ -211,7 +211,7 @@ fn automatic_preparation_requires_the_exact_signed_instance_and_run() {
         .unwrap();
     drop(reserved);
     let Selection::Create { request_id: same } =
-        default_start::select(&store, &refs, release.version, deadline()).unwrap()
+        default_start::select(&store, &refs, &release.version, deadline()).unwrap()
     else {
         panic!("resume")
     };
@@ -220,7 +220,7 @@ fn automatic_preparation_requires_the_exact_signed_instance_and_run() {
     tx.registry.instances[0].run_id = "other-original-run".into();
     tx.commit().unwrap();
     assert_eq!(
-        default_start::select(&store, &refs, release.version, deadline())
+        default_start::select(&store, &refs, &release.version, deadline())
             .err()
             .unwrap()
             .code,
@@ -230,7 +230,7 @@ fn automatic_preparation_requires_the_exact_signed_instance_and_run() {
     tx.registry.instances.clear();
     tx.commit().unwrap();
     let Selection::Create { request_id: same } =
-        default_start::select(&store, &refs, release.version, deadline()).unwrap()
+        default_start::select(&store, &refs, &release.version, deadline()).unwrap()
     else {
         panic!("original checkpoint")
     };

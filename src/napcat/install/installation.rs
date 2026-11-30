@@ -59,60 +59,76 @@ pub fn import(
     references: &References,
     deadline: Instant,
 ) -> Result<Envelope> {
-    let id = installation_id(release)?;
     let mut transaction = store.transaction(deadline)?;
     let parent = store.root().join("installations");
     private_dir(&parent)?;
     let parent = parent.canonicalize().map_err(|_| AppError::storage())?;
-    let directory = parent.join(&id);
-    reject_links(&directory)?;
-    if has_pending(store, &id)? {
-        return Err(busy());
-    }
-    let cached = directory.try_exists().map_err(|_| AppError::storage())?;
-    if cached {
-        let (_, owned) = load_owned(&directory, references)?;
-        if owned.installation_id != id
-            || owned.version != release.version
-            || owned.archive_digest != release.archive.sha256
-            || !same_location(&owned.directory, &directory)?
-        {
-            return Err(modified());
-        }
-        verify_tree(&directory, &owned, false, deadline)?;
-    } else {
-        if transaction
-            .registry
-            .installations
-            .iter()
-            .any(|item| item.id == id)
-        {
-            return Err(modified());
-        }
-        let prepared = archive::prepare(reader, &release.archive, &parent, deadline)?;
-        let (_, directories) = inventory(prepared.directory.path(), deadline)?;
-        let owned = Owned {
-            installation_id: id.clone(),
-            version: release.version.into(),
-            archive_digest: release.archive.sha256.into(),
-            source_commit: release.commit.into(),
-            source_url: release.url.into(),
-            authorization_evidence: release.authorization_evidence.map(str::to_owned),
-            directory: directory.clone(),
-            members: prepared.members,
-            directories: directories.into_iter().collect(),
+    let (id, digest, directory, cached) =
+        if let Some(pinned_sha) = release.archive.sha256.as_deref() {
+            let id = installation_id(&release.version, pinned_sha)?;
+            let directory = parent.join(&id);
+            reject_links(&directory)?;
+            if has_pending(store, &id)? {
+                return Err(busy());
+            }
+            let cached = directory.try_exists().map_err(|_| AppError::storage())?;
+            if cached {
+                let (_, owned) = load_owned(&directory, references)?;
+                if owned.installation_id != id
+                    || owned.version != release.version
+                    || owned.archive_digest != pinned_sha
+                    || !same_location(&owned.directory, &directory)?
+                {
+                    return Err(modified());
+                }
+                verify_tree(&directory, &owned, false, deadline)?;
+            } else {
+                if transaction
+                    .registry
+                    .installations
+                    .iter()
+                    .any(|item| item.id == id)
+                {
+                    return Err(modified());
+                }
+                let prepared = archive::prepare(reader, &release.archive, &parent, deadline)?;
+                publish_prepared(prepared, release, &id, &directory, references, deadline)?;
+            }
+            (id, pinned_sha.to_owned(), directory, cached)
+        } else {
+            let prepared = archive::prepare(reader, &release.archive, &parent, deadline)?;
+            let actual_sha = prepared.archive_sha256.clone();
+            let id = installation_id(&release.version, &actual_sha)?;
+            let directory = parent.join(&id);
+            reject_links(&directory)?;
+            if has_pending(store, &id)? {
+                return Err(busy());
+            }
+            let cached = directory.try_exists().map_err(|_| AppError::storage())?;
+            if cached {
+                drop(prepared);
+                let (_, owned) = load_owned(&directory, references)?;
+                if owned.installation_id != id
+                    || owned.version != release.version
+                    || owned.archive_digest != actual_sha
+                    || !same_location(&owned.directory, &directory)?
+                {
+                    return Err(modified());
+                }
+                verify_tree(&directory, &owned, false, deadline)?;
+            } else {
+                if transaction
+                    .registry
+                    .installations
+                    .iter()
+                    .any(|item| item.id == id)
+                {
+                    return Err(modified());
+                }
+                publish_prepared(prepared, release, &id, &directory, references, deadline)?;
+            }
+            (id, actual_sha, directory, cached)
         };
-        let reference = references.issue("i1", &owned)?;
-        atomic_json(
-            &prepared.directory.path().join(MARKER),
-            &Pointer {
-                schema_version: 1,
-                reference,
-            },
-        )?;
-        std::fs::rename(prepared.directory.path(), &directory).map_err(|_| AppError::storage())?;
-        let _ = prepared.directory.keep();
-    }
     if let Some(existing) = transaction
         .registry
         .installations
@@ -120,7 +136,7 @@ pub fn import(
         .find(|item| item.id == id)
     {
         if existing.version != release.version
-            || existing.digest != release.archive.sha256
+            || existing.digest != digest
             || !same_location(&existing.directory, &directory)?
         {
             return Err(modified());
@@ -128,17 +144,50 @@ pub fn import(
     } else {
         transaction.registry.installations.push(Installation {
             id: id.clone(),
-            version: release.version.into(),
-            digest: release.archive.sha256.into(),
+            version: release.version.clone(),
+            digest,
             directory,
         });
     }
     transaction.commit()?;
     Ok(Envelope::typed(Installed {
         installation_id: LocalId::new(&id)?,
-        version: release.version.into(),
+        version: release.version.clone(),
         cached,
     }))
+}
+
+fn publish_prepared(
+    prepared: archive::Prepared,
+    release: &Release,
+    id: &str,
+    directory: &Path,
+    references: &References,
+    deadline: Instant,
+) -> Result<()> {
+    let (_, directories) = inventory(prepared.directory.path(), deadline)?;
+    let owned = Owned {
+        installation_id: id.into(),
+        version: release.version.clone(),
+        archive_digest: prepared.archive_sha256,
+        source_commit: release.commit.clone(),
+        source_url: release.url.clone(),
+        authorization_evidence: release.authorization_evidence.map(str::to_owned),
+        directory: directory.to_path_buf(),
+        members: prepared.members,
+        directories: directories.into_iter().collect(),
+    };
+    let reference = references.issue("i1", &owned)?;
+    atomic_json(
+        &prepared.directory.path().join(MARKER),
+        &Pointer {
+            schema_version: 1,
+            reference,
+        },
+    )?;
+    std::fs::rename(prepared.directory.path(), directory).map_err(|_| AppError::storage())?;
+    let _ = prepared.directory.keep();
+    Ok(())
 }
 
 pub fn uninstall(
@@ -333,20 +382,14 @@ pub fn verify(
     verify_tree(&expected, &owned, false, deadline)
 }
 
-fn installation_id(release: &Release) -> Result<String> {
-    if release.archive.sha256.len() != 64
-        || !release
-            .archive
-            .sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-    {
+fn installation_id(version: &str, sha256: &str) -> Result<String> {
+    if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(AppError::invalid());
     }
     let id = format!(
         "nc-{}-{}",
-        release.version.trim_start_matches('v').replace('.', "-"),
-        &release.archive.sha256[..16]
+        version.trim_start_matches('v').replace('.', "-"),
+        &sha256[..16]
     );
     request_key(&id).map_err(|_| AppError::invalid())?;
     Ok(id)

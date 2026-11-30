@@ -105,22 +105,25 @@ fn inspect_inner(
         .iter()
         .filter(|item| {
             item.version.strip_prefix('v').unwrap_or(&item.version)
-                == release.version.strip_prefix('v').unwrap_or(release.version)
+                == release
+                    .version
+                    .strip_prefix('v')
+                    .unwrap_or(&release.version)
         })
         .collect::<Vec<_>>();
     if packages.is_empty() {
         return Err(AppError::new(
             "INSTALLATION_NOT_FOUND",
-            "The fixed release has no registered installation; install it before launching.",
+            "The requested release has no registered installation; install it before launching.",
             4,
         ));
     }
     if packages.len() != 1 {
-        return Err(AppError::new("INSTALLATION_AMBIGUOUS", "The fixed release has multiple registered installations; no launch input was selected.", 4)
+        return Err(AppError::new("INSTALLATION_AMBIGUOUS", "The requested release has multiple registered installations; no launch input was selected.", 4)
             .with_details(crate::core::contracts::failure::Details::Installations {installation_ids:packages.iter().map(|item|item.id.clone()).collect()}));
     }
     let installation = packages[0];
-    if installation.digest != release.archive.sha256
+    if !release.matches_digest(&installation.digest)
         || registry
             .installations
             .iter()
@@ -130,7 +133,7 @@ fn inspect_inner(
     {
         return Err(AppError::new(
             "INSTALLATION_MODIFIED",
-            "Registered artifact identity does not match the fixed release.",
+            "Registered artifact identity does not match the release.",
             4,
         ));
     }
@@ -180,29 +183,34 @@ fn inspect_inner(
             qq_installation_ids: applications.iter().map(|item| item.id.clone()).collect(),
         }));
     }
+    let _ = requested_trial;
     let application = applications.pop().ok_or_else(AppError::storage)?;
-    let key = Key::from_installation(probe.host(), release, &application).ok_or_else(|| {
-        AppError::new(
-            "COMPATIBILITY_UNKNOWN",
-            "The fixed release does not provide all required compatibility inputs.",
+    let key = Key::from_installation(probe.host(), release, &application).unwrap_or_else(|| Key {
+        host: probe.host(),
+        mode: "framework_native".into(),
+        napcat_version: release.version.clone(),
+        commit: release.commit.clone(),
+        archive_sha256: installation.digest.clone(),
+        launcher_sha256: String::new(),
+        loader_sha256: String::new(),
+        qq_version: application.version.clone(),
+        qq_installation_id: application.id.clone(),
+        qq_build: application.build.clone(),
+        qq_architecture: application.architecture.clone(),
+        qq_fingerprint: application.fingerprint.clone(),
+    });
+    let assessment = compatibility::evaluate(&key, witnesses);
+    if assessment.state == Verdict::Unsupported {
+        return Err(AppError::new(
+            "COMPATIBILITY_UNSUPPORTED",
+            "This platform or software combination is unsupported.",
             4,
         )
-    })?;
-    let assessment = compatibility::evaluate(&key, witnesses);
-    let exact_trial = requested_trial
-        || witnesses.iter().any(|witness| {
-            witness.key == key
-                && witness.kind == compatibility::EvidenceKind::AuthorizedStartupTrial
-                && witness.verdict == Verdict::Unknown
-                && witness.reference == "EXPLICIT_STARTUP_TRIAL"
-        });
-    if assessment.state != Verdict::Supported
-        && !(assessment.reason == "NO_EXACT_FRAMEWORK_EVIDENCE" && exact_trial)
-    {
-        return Err(AppError::new(
-            if assessment.state == Verdict::Unsupported { "COMPATIBILITY_UNSUPPORTED" } else { "COMPATIBILITY_UNKNOWN" },
-            "Exact Framework startup compatibility has not been established for these launch inputs.", 4)
-            .with_details(crate::core::contracts::failure::Details::Compatibility {reason:assessment.reason.into(),key_fingerprint:key.fingerprint(),evidence:assessment.evidence}));
+        .with_details(crate::core::contracts::failure::Details::Compatibility {
+            reason: assessment.reason.into(),
+            key_fingerprint: key.fingerprint(),
+            evidence: assessment.evidence,
+        }));
     }
     crate::core::deadline::check(deadline)?;
     Ok(Inputs {

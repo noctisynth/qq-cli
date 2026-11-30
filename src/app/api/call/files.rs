@@ -65,7 +65,9 @@ impl Files {
     }
     pub(super) fn retain(
         self,
-        intent: &Intent<'_>,
+        intent: Option<&Intent<'_>>,
+        store: &crate::storage::state::Store,
+        scope: &crate::core::domain::Scope,
         references: &References,
         deadline: Instant,
     ) -> Result<Value> {
@@ -80,11 +82,27 @@ impl Files {
                     .ok_or_else(AppError::invalid)
             })
             .collect::<Result<Vec<_>>>()?;
+        let ephemeral = if intent.is_none() {
+            Some(crate::requests::ledger::ephemeral_key()?)
+        } else {
+            None
+        };
         for file in self.snapshots {
-            if self.persistent {
-                let _retained = file.retain_persistent_for_intent(intent, references, deadline)?;
+            if let Some(intent) = intent {
+                if self.persistent {
+                    let _retained =
+                        file.retain_persistent_for_intent(intent, references, deadline)?;
+                } else {
+                    let _retained = file.retain_for_intent(intent, references, deadline)?;
+                }
             } else {
-                let _retained = file.retain_for_intent(intent, references, deadline)?;
+                let key = ephemeral.as_deref().ok_or_else(AppError::storage)?;
+                if self.persistent {
+                    let _retained =
+                        file.retain_persistent(store, references, key, scope, deadline)?;
+                } else {
+                    let _retained = file.retain(store, references, key, scope, deadline)?;
+                }
             }
         }
         Ok(if self.many {

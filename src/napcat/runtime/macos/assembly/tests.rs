@@ -22,14 +22,14 @@ fn completed_deployments_still_require_authenticated_framework_and_exact_adapter
         let bytes = zip.finish().unwrap().into_inner();
         let digest = format!("{:x}", Sha256::digest(&bytes));
         let release = catalog::Release {
-            version: "fixture",
-            commit: "synthetic",
-            url: "https://example.invalid/synthetic",
+            version: "fixture".into(),
+            commit: "synthetic".into(),
+            url: "https://example.invalid/synthetic".into(),
             archive: Expected {
-                bytes: bytes.len() as u64,
-                sha256: Box::leak(digest.into_boxed_str()),
-                files: 1,
-                required: &[],
+                bytes: Some(bytes.len() as u64),
+                sha256: Some(digest),
+                files: Some(1),
+                required: Vec::new(),
             },
             authorization_evidence: None,
         };

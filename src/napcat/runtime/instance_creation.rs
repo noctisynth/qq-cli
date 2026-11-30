@@ -240,7 +240,7 @@ pub(super) fn reserve_in(
             let plan = Plan {
                 instance_id: random_id("instance")?,
                 run_id: random_id("run")?,
-                version: release.version.into(),
+                version: release.version.clone(),
                 ports: ports.ports(),
             };
             require_unremoved(store, &plan.instance_id)?;

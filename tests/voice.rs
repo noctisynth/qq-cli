@@ -14,7 +14,7 @@ fn run(args: &[&str], config: &std::path::Path) -> (i32, Value) {
     )
 }
 #[test]
-fn voice_contracts_require_explicit_intent_and_limit_formats() {
+fn voice_contracts_allow_optional_request_id_and_limit_formats() {
     let temp = tempfile::tempdir().unwrap();
     let absent = temp.path().join("missing.json");
     assert_eq!(
@@ -23,7 +23,7 @@ fn voice_contracts_require_explicit_intent_and_limit_formats() {
     );
     assert!(!temp.path().join("state").exists());
     let description = qq_cli::cli::registry::get("message.transcribe").unwrap();
-    assert_eq!(description["requestId"], "required unless dry-run");
+    assert_eq!(description["requestId"], "optional");
     let formats = qq_cli::cli::registry::get("media.download").unwrap();
     assert_eq!(
         formats["inputSchema"]["properties"]["format"]["enum"]

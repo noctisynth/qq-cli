@@ -119,13 +119,6 @@ pub(in crate::app) fn execute<B: Backend>(
             Begin::Fresh(intent) => Some(intent),
         }
     } else {
-        if write {
-            return Err(AppError::new(
-                "REQUEST_ID_REQUIRED",
-                "Native writes and unknown streams require a request key.",
-                2,
-            ));
-        }
         None
     };
     if let Err(error) = session.verify(deadline) {

@@ -59,18 +59,6 @@ fn dry_run_is_offline_validates_json_and_preserves_precise_numbers() {
         serde_json::to_string(&parsed["id"]).unwrap(),
         "184467440737095516160"
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_qq-cli"))
-        .args([
-            "api",
-            "call",
-            "future_example",
-            "--config",
-            "missing-synthetic.json",
-        ])
-        .output()
-        .unwrap();
-    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["error"]["code"], "REQUEST_ID_REQUIRED");
 }
 fn run(args: &[&str]) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_qq-cli"))
@@ -103,7 +91,7 @@ fn discovery_is_offline_paged_and_reports_unreviewed_boundaries() {
     assert!(next["data"].get("nextCursor").is_none());
     let unknown = run(&["api", "describe", "future_example_action"]);
     assert_eq!(unknown["data"]["known"], false);
-    assert_eq!(unknown["data"]["requestIdRequired"], true);
+    assert_eq!(unknown["data"]["requestIdRequired"], false);
     assert_eq!(unknown["data"]["parametersKnown"], false);
     let suffix = run(&["api", "describe", "send_private_msg_rate_limited"]);
     assert_eq!(suffix["data"]["baseAction"], "send_private_msg");

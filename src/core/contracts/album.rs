@@ -75,7 +75,8 @@ pub enum Operation {
 pub struct Receipt {
     pub operation: Operation,
     pub group_id: DecimalId,
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub outcome: Outcome,
     pub deduplicated: bool,
 }

@@ -16,16 +16,16 @@ pub fn synthetic_release() -> (Vec<u8>, Release) {
         writer.write_all(body).unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
-    let digest = Box::leak(format!("{:x}", Sha256::digest(&bytes)).into_boxed_str());
+    let digest = format!("{:x}", Sha256::digest(&bytes));
     let release = Release {
-        version: "v0.0.0",
-        commit: "synthetic-owned-source",
-        url: "https://invalid.example/synthetic-owned.zip",
+        version: "v0.0.0".into(),
+        commit: "synthetic-owned-source".into(),
+        url: "https://invalid.example/synthetic-owned.zip".into(),
         archive: Expected {
-            bytes: bytes.len() as u64,
-            sha256: digest,
-            files: 2,
-            required: &[],
+            bytes: Some(bytes.len() as u64),
+            sha256: Some(digest),
+            files: Some(2),
+            required: Vec::new(),
         },
         authorization_evidence: Some("original synthetic fixture"),
     };

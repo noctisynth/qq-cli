@@ -126,7 +126,11 @@ pub(super) fn execute<B: Backend>(
         deadline,
     )?;
     let fingerprint = snapshot.fingerprint();
-    let key = write.request_id.as_deref().ok_or_else(AppError::invalid)?;
+    let key = write.request_id.as_deref();
+    let unknown_err = || {
+        key.map(ledger::unknown)
+            .unwrap_or_else(ledger::unknown_unkeyed)
+    };
     let scope = Scope {
         instance_id: session.instance.id.clone(),
         account: session
@@ -138,65 +142,89 @@ pub(super) fn execute<B: Backend>(
     let binding = refs
         .api_fingerprint(&serde_json::to_value(&fingerprint).map_err(|_| AppError::invalid())?)?;
     let plan = json!({"action":"upload_file_stream","stageBinding":binding,"retentionMs":300000});
-    let intent = match ledger::begin(
-        store,
-        key,
-        "api.upload_file_stream",
-        &scope,
-        &plan,
-        deadline,
-    )? {
-        Begin::Existing(record) => {
-            if record.receipt.is_some() {
-                return Err(AppError::storage());
+    let intent = if let Some(key) = key {
+        match ledger::begin(
+            store,
+            key,
+            "api.upload_file_stream",
+            &scope,
+            &plan,
+            deadline,
+        )? {
+            Begin::Existing(record) => {
+                if record.receipt.is_some() {
+                    return Err(AppError::storage());
+                }
+                if record.outcome == Outcome::Rejected {
+                    let mut error = AppError::new(
+                        "REQUEST_REJECTED",
+                        "The original upload was rejected; this key was not sent again.",
+                        4,
+                    );
+                    error.outcome = Some(Outcome::Rejected);
+                    error.request_id = Some(key.into());
+                    return Err(error.with_scope(record.scope));
+                }
+                if record.outcome != Outcome::Accepted {
+                    return Err(ledger::unknown(key).with_scope(record.scope));
+                }
+                return Ok(Some(
+                    Envelope::typed(StageReceipt {
+                        operation: StageOperation::Stage,
+                        request_id: Some(LocalId::new(key)?),
+                        outcome: record.outcome,
+                        deduplicated: true,
+                        native_path: None,
+                        path_available: false,
+                        size_bytes: fingerprint.size_bytes,
+                        sha256: fingerprint.sha256,
+                        requested_retention_seconds: 300,
+                    })
+                    .scoped(record.scope),
+                ));
             }
-            if record.outcome == Outcome::Rejected {
-                let mut error = AppError::new(
-                    "REQUEST_REJECTED",
-                    "The original upload was rejected; this key was not sent again.",
-                    4,
-                );
-                error.outcome = Some(Outcome::Rejected);
-                error.request_id = Some(key.into());
-                return Err(error.with_scope(record.scope));
-            }
-            if record.outcome != Outcome::Accepted {
-                return Err(ledger::unknown(key).with_scope(record.scope));
-            }
-            return Ok(Some(
-                Envelope::typed(StageReceipt {
-                    operation: StageOperation::Stage,
-                    request_id: LocalId::new(key)?,
-                    outcome: record.outcome,
-                    deduplicated: true,
-                    native_path: None,
-                    path_available: false,
-                    size_bytes: fingerprint.size_bytes,
-                    sha256: fingerprint.sha256,
-                    requested_retention_seconds: 300,
-                })
-                .scoped(record.scope),
-            ));
+            Begin::Fresh(intent) => Some(intent),
         }
-        Begin::Fresh(intent) => intent,
+    } else {
+        None
     };
     if let Err(mut error) = session.verify(deadline) {
-        intent.finish(Outcome::Rejected, None)?;
+        if let Some(intent) = intent {
+            intent.finish(Outcome::Rejected, None)?;
+        }
         error.outcome = Some(Outcome::Rejected);
-        error.request_id = Some(key.into());
+        error.request_id = key.map(str::to_owned);
         return Err(error.with_scope(scope));
     }
-    let retained = match snapshot.retain_for_intent(&intent, refs, deadline) {
+    let ephemeral = if intent.is_none() {
+        Some(ledger::ephemeral_key()?)
+    } else {
+        None
+    };
+    let retained = match if let Some(intent) = &intent {
+        snapshot.retain_for_intent(intent, refs, deadline)
+    } else {
+        let id = ephemeral.as_deref().ok_or_else(AppError::storage)?;
+        snapshot.retain(store, refs, id, &scope, deadline)
+    } {
         Ok(file) => file,
         Err(mut error) => {
-            intent.finish(Outcome::Rejected, None)?;
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Rejected, None)?;
+            }
             error.outcome = Some(Outcome::Rejected);
-            error.request_id = Some(key.into());
+            error.request_id = key.map(str::to_owned);
             return Err(error.with_scope(scope));
         }
     };
+    let stream_key = key.or(ephemeral.as_deref()).ok_or_else(AppError::storage)?;
     let result = (|| {
-        let id=format!("qq-cli-{}",refs.api_fingerprint(&json!({"request":key,"run":session.instance.run_id,"binding":binding,"scope":scope}))?);
+        let id = format!(
+            "qq-cli-{}",
+            refs.api_fingerprint(
+                &json!({"request":stream_key,"run":session.instance.run_id,"binding":binding,"scope":scope})
+            )?
+        );
         let filename = format!("{id}.bin");
         let total = fingerprint.size_bytes.div_ceil(CHUNK as u64);
         let mut create = payload(&id);
@@ -243,18 +271,22 @@ pub(super) fn execute<B: Backend>(
     })();
     let native_path = match result {
         Ok(path) => {
-            intent.finish(Outcome::Accepted, None)?;
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Accepted, None)?;
+            }
             path
         }
         Err(_) => {
-            intent.finish(Outcome::Unknown, None)?;
-            return Err(ledger::unknown(key).with_scope(scope));
+            if let Some(intent) = intent {
+                intent.finish(Outcome::Unknown, None)?;
+            }
+            return Err(unknown_err().with_scope(scope));
         }
     };
     Ok(Some(
         Envelope::typed(StageReceipt {
             operation: StageOperation::Stage,
-            request_id: LocalId::new(key)?,
+            request_id: key.map(LocalId::new).transpose()?,
             outcome: Outcome::Accepted,
             deduplicated: false,
             native_path: Some(native_path),

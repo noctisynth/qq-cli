@@ -190,12 +190,7 @@ pub(super) fn execute<B: Backend>(
     Ok(Some(
         Envelope::typed(Receipt {
             operation,
-            request_id: LocalId::new(
-                result
-                    .request_id
-                    .as_deref()
-                    .ok_or_else(AppError::protocol)?,
-            )?,
+            request_id: result.request_id.as_deref().map(LocalId::new).transpose()?,
             outcome: result.outcome.ok_or_else(AppError::protocol)?,
             deduplicated: result.deduplicated,
             result_available: result.result_available,

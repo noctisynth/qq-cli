@@ -510,12 +510,7 @@ pub(super) fn execute<B: Backend>(
             .map(|r| r.text);
         return Ok(Some(
             Envelope::typed(crate::core::contracts::voice::Transcript {
-                request_id: LocalId::new(
-                    result
-                        .request_id
-                        .as_deref()
-                        .ok_or_else(AppError::protocol)?,
-                )?,
+                request_id: result.request_id.as_deref().map(LocalId::new).transpose()?,
                 outcome: result.outcome.ok_or_else(AppError::protocol)?,
                 deduplicated: result.deduplicated,
                 conversation: p.conversation.ok_or_else(AppError::protocol)?,
@@ -528,12 +523,7 @@ pub(super) fn execute<B: Backend>(
     Ok(Some(
         Envelope::typed(Receipt {
             operation: p.operation,
-            request_id: LocalId::new(
-                result
-                    .request_id
-                    .as_deref()
-                    .ok_or_else(AppError::protocol)?,
-            )?,
+            request_id: result.request_id.as_deref().map(LocalId::new).transpose()?,
             outcome: result.outcome.ok_or_else(AppError::protocol)?,
             deduplicated: result.deduplicated,
             conversation: p.conversation,

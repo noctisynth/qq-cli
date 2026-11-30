@@ -61,7 +61,8 @@ pub struct Draft {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Receipt {
     pub operation: Operation,
-    pub request_id: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<LocalId>,
     pub conversation: Conversation,
     pub outcome: Outcome,
     pub deduplicated: bool,

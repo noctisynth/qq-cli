@@ -44,15 +44,15 @@ fn actual_sandbox_child_is_recorded_once_and_cannot_write_or_execute_outside_its
     let runtime = Plan {
         instance_id: "instance".into(),
         run_id: "run".into(),
-        version: release.version.into(),
+        version: release.version.clone(),
         ports,
     };
     let framework = base.join("framework");
     private_dir(&framework).unwrap();
     let installed = Installation {
         id: "install".into(),
-        version: release.version.into(),
-        digest: release.archive.sha256.into(),
+        version: release.version.clone(),
+        digest: release.archive.sha256.clone().unwrap(),
         directory: framework.clone(),
     };
     let instance = Instance {
@@ -128,7 +128,7 @@ int main(void) {{
         instance_id: "instance".into(),
         run_id: "run".into(),
         installation_id: "install".into(),
-        installation_digest: release.archive.sha256.into(),
+        installation_digest: release.archive.sha256.clone().unwrap(),
         input_hash: "a".repeat(64),
     };
     let mut launch = Launch::new(

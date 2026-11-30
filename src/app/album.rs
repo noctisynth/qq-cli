@@ -224,12 +224,7 @@ pub(super) fn execute<B: Backend>(
         Envelope::typed(Receipt {
             operation,
             group_id: group.clone(),
-            request_id: LocalId::new(
-                result
-                    .request_id
-                    .as_deref()
-                    .ok_or_else(AppError::protocol)?,
-            )?,
+            request_id: result.request_id.as_deref().map(LocalId::new).transpose()?,
             outcome: result.outcome.ok_or_else(AppError::protocol)?,
             deduplicated: result.deduplicated,
         })

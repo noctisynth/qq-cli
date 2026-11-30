@@ -20,7 +20,6 @@ fn keychain_authorization_is_explicit_scoped_and_does_not_imply_a_startup_trial(
         assert_eq!(args.authorize_keychain, expected);
         assert!(!args.new && !args.verify_compatibility);
     }
-    assert!(parse(&["--authorize-keychain", "--verify-compatibility"]).is_err());
     assert!(Cli::try_parse_from(["qq-cli", "doctor", "--authorize-keychain"]).is_err());
     let schema = qq_cli::cli::registry::get("napcat.start").unwrap();
     assert_eq!(

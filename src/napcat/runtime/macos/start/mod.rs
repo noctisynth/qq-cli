@@ -88,9 +88,6 @@ fn execute_with<C: Credentials>(
     deadline: Instant,
     prepare_run: impl FnOnce(&Context<'_, C>, &str, &str, Instant) -> Result<Prepared>,
 ) -> Result<Started> {
-    if options.verify_compatibility && !options.new && expected.is_none() {
-        return Err(AppError::invalid());
-    }
     if let Some(version) = options.version {
         super::release::lookup(version)?;
     }
@@ -134,34 +131,20 @@ fn execute_with<C: Credentials>(
             );
         }
     }
-    let request = selection::request(context, &registry, &options, release.version, deadline)?;
+    let request = selection::request(context, &registry, &options, &release.version, deadline)?;
     crate::core::domain::request_key(&request).map_err(|_| AppError::invalid())?;
     let result = (|| {
         if let Some(started) =
-            selection::existing(context, &registry, &request, release.version, deadline)?
+            selection::existing(context, &registry, &request, &release.version, deadline)?
         {
             return Ok(started);
-        }
-        // A normal new start requires the exact software/environment combination
-        // previously verified from an owned online dispatch.
-        let known = super::compatibility::supported(
-            context.store,
-            context.references,
-            &super::compatibility::Key::for_version(release.version)?,
-        )?;
-        if !options.verify_compatibility && !known {
-            return Err(AppError::new(
-                "COMPATIBILITY_UNKNOWN",
-                "This macOS combination needs an explicit first startup trial: use napcat start --new --verify-compatibility --request-id KEY.",
-                4,
-            ));
         }
         let original_lock = operation.identity()?;
         // Preparation helpers own the same lifecycle lock. Release selection's
         // lock before composing them, then require the original lock identity again
         // for the final once-only dispatch; never recursively acquire it.
         drop(operation);
-        let prepared = prepare_run(context, &request, release.version, deadline)?;
+        let prepared = prepare_run(context, &request, &release.version, deadline)?;
         let operation = crate::napcat::runtime::operation_lock::acquire(context.store, deadline)?;
         if operation.identity()? != original_lock {
             return Err(conflict());

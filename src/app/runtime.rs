@@ -132,8 +132,11 @@ pub(super) fn start(
                     environment: &environment,
                 };
                 let started = if args.new {
-                    let key = args.request_id.as_deref().ok_or_else(AppError::invalid)?;
-                    crate::napcat::runtime::start_engine::explicit(&context, key, deadline)?
+                    let key = match args.request_id.as_deref() {
+                        Some(key) => key.to_owned(),
+                        None => crate::requests::ledger::ephemeral_key()?,
+                    };
+                    crate::napcat::runtime::start_engine::explicit(&context, &key, deadline)?
                 } else {
                     crate::napcat::runtime::start_engine::automatic(&context, deadline)?
                 };
