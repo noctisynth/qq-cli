@@ -247,11 +247,10 @@ impl Credentials for SystemCredentials {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::{Credentials, SystemCredentials};
 
-    #[cfg(unix)]
     #[test]
     fn unix_private_file_credentials_roundtrip_permissions_and_isolation() {
         use std::os::unix::fs::PermissionsExt;

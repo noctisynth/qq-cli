@@ -313,11 +313,10 @@ pub fn restrict_private(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn ancestor_symlinks_are_allowed_while_leaf_symlinks_are_rejected() {
         let temp = tempfile::tempdir().unwrap();
