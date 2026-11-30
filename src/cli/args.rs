@@ -195,7 +195,7 @@ impl Command {
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             Self::Napcat {
                 command: NapcatCommand::Restart,
-            } => 900,
+            } => 120,
             Self::Contact {
                 command: ContactCommand::List(args),
             }
@@ -332,7 +332,7 @@ pub struct StartArgs {
 #[derive(Debug, Args, Serialize)]
 pub struct StartDeadlineArgs {
     /// Total preparation/startup budget, including the first macOS application copy.
-    #[arg(long, default_value_t = StartupSeconds::new(if cfg!(all(target_os = "macos", target_arch = "aarch64")) { 900 } else { 30 }))]
+    #[arg(long, default_value_t = StartupSeconds::new(if cfg!(all(target_os = "macos", target_arch = "aarch64")) { 120 } else { 30 }))]
     pub timeout: StartupSeconds,
 }
 

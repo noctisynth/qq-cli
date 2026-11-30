@@ -1,309 +1,299 @@
-//! Read-only, exhaustive signing target plan bound to one application inventory.
-use super::*;
+//! Dynamic inside-out Mach-O and nested-bundle ad-hoc re-signing via `/usr/bin/codesign`.
+use crate::core::error::{AppError, Result};
 use crate::napcat::install::macos::signing::Policy;
-use crate::napcat::qq::macos::macho::ResignPayload;
-use core_foundation::url::CFURL;
-use security_framework::os::macos::code_signing::{Flags, SecStaticCode};
 use std::collections::BTreeSet;
-use std::path::Component;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Instant;
 
-mod execute;
-mod supervisor;
-mod sync;
-mod transition;
-pub use supervisor::worker_entry as supervisor_entry;
+const BUNDLE_EXTENSIONS: [&str; 5] = ["app", "framework", "xpc", "appex", "bundle"];
 
-/// Explicit review input from a fixed-version layout audit, not user claims or
-/// an inferred privilege grant from a filename. Main must be the root bundle.
-pub struct BundleRole {
-    path: PathBuf,
-    identifier: String,
-    executable: String,
-    policy: Policy,
-}
-impl BundleRole {
-    pub fn new(path: &Path, identifier: &str, executable: &str, policy: Policy) -> Result<Self> {
-        if path
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
-            || path.as_os_str().len() > 4096
-            || path
-                .to_str()
-                .is_none_or(|s| s.chars().any(char::is_control))
-            || identifier.is_empty()
-            || identifier.len() > 255
-            || !identifier
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-            || executable.is_empty()
-            || executable.len() > 255
-            || executable.contains(['/', '\\'])
-            || executable == "."
-            || executable == ".."
-            || executable.chars().any(char::is_control)
-            || (policy == Policy::Main) != path.as_os_str().is_empty()
-        {
-            return Err(invalid());
-        }
-        Ok(Self {
-            path: path.into(),
-            identifier: identifier.into(),
-            executable: executable.into(),
-            policy,
-        })
-    }
-}
-
-/// Private paths are deliberately not Debug/Serialize. Merely planning does
-/// not create the live-copy write capability required by a future signer.
-pub struct SigningPlan {
-    root: PathBuf,
-    fingerprint: String,
-    targets: Vec<SigningTarget>,
-}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SigningTarget {
     path: PathBuf,
-    executable: PathBuf,
     policy: Policy,
-    identifier: Option<String>,
-    payload: ResignPayload,
-    seal: Option<PathBuf>,
+    is_bundle: bool,
 }
+
 impl SigningTarget {
     pub fn relative_path(&self) -> &Path {
         &self.path
     }
-    pub fn relative_executable(&self) -> &Path {
-        &self.executable
-    }
+
     pub fn policy(&self) -> Policy {
         self.policy
     }
-    pub fn bundle_identifier(&self) -> Option<&str> {
-        self.identifier.as_deref()
+
+    pub fn is_bundle(&self) -> bool {
+        self.is_bundle
     }
 }
+
+#[derive(Clone, Debug)]
+pub struct SigningPlan {
+    root: PathBuf,
+    targets: Vec<SigningTarget>,
+}
+
 impl SigningPlan {
-    /// Verify only preserved Mach-O payloads after signing. This does not accept
-    /// resource/metadata changes, validate new signatures, or issue a receipt;
-    /// the signing transaction must independently enforce those boundaries.
-    pub fn verify_payloads(&self, inventory: &Inventory, deadline: Instant) -> Result<()> {
-        if inventory.root != self.root {
-            return Err(invalid());
+    /// Dynamically walk an `.app` copy and plan all Mach-O binaries and nested bundles
+    /// in strict inside-out order (standalone Mach-Os deepest-first, nested bundles
+    /// deepest-first, and root `.app` last).
+    pub fn discover(root: &Path, deadline: Instant) -> Result<Self> {
+        crate::core::deadline::check(deadline)?;
+        let canonical = root.canonicalize().map_err(|_| signing_failed())?;
+        if !canonical.is_dir() || canonical.extension().is_none_or(|ext| ext != "app") {
+            return Err(signing_failed());
         }
-        inventory.revalidate(deadline)?;
-        for target in &self.targets {
-            let entry = inventory
-                .entries
-                .get(&target.executable)
-                .ok_or_else(invalid)?;
-            let Content::File { size, .. } = entry.content else {
-                return Err(invalid());
-            };
-            let mut file = inventory.signing_file(&target.executable)?;
-            if ResignPayload::inspect(&mut file, size, deadline)? != target.payload {
-                return Err(invalid());
-            }
-        }
-        inventory.revalidate(deadline)
-    }
+        let mut bundles = Vec::<PathBuf>::new();
+        let mut machos = Vec::<PathBuf>::new();
+        walk(
+            &canonical,
+            Path::new(""),
+            &mut bundles,
+            &mut machos,
+            deadline,
+        )?;
 
-    /// Inside-out order; every native image appears exactly once, at its bundle
-    /// root or as a standalone file. The root application is always last.
-    pub fn targets(&self) -> &[SigningTarget] {
-        &self.targets
-    }
-    pub fn revalidate(&self, inventory: &Inventory, deadline: Instant) -> Result<()> {
-        if inventory.root != self.root || inventory.fingerprint != self.fingerprint {
-            return Err(invalid());
+        // Collect main executables of discovered bundles so they are signed by their
+        // enclosing bundle with the bundle's entitlements rather than separately first.
+        let mut bundle_mains = BTreeSet::<PathBuf>::new();
+        for bundle in &bundles {
+            if let Some(main_rel) = bundle_main_executable(&canonical, bundle) {
+                bundle_mains.insert(main_rel);
+            }
         }
-        inventory.revalidate(deadline)
-    }
-}
 
-impl Inventory {
-    pub fn signing_plan(&self, roles: &[BundleRole], deadline: Instant) -> Result<SigningPlan> {
-        self.revalidate(deadline)?;
-        if roles.is_empty() || roles.len() > 256 {
-            return Err(invalid());
-        }
-        let mut bundles = BTreeSet::new();
-        let mut images = BTreeMap::new();
-        for (path, entry) in &self.entries {
-            crate::core::deadline::check(deadline)?;
-            if matches!(entry.content, Content::Directory)
-                && (path.as_os_str().is_empty()
-                    || path.extension().is_some_and(|s| {
-                        ["app", "framework", "xpc", "appex", "bundle"]
-                            .iter()
-                            .any(|ext| s == *ext)
-                    }))
-            {
-                bundles.insert(path.clone());
-            }
-            if let Content::File { size, .. } = entry.content {
-                if size < 4 {
-                    continue;
-                }
-                let mut file = self.signing_file(path)?;
-                let mut magic = [0; 4];
-                file.read_exact(&mut magic).map_err(|_| invalid())?;
-                if !matches!(
-                    magic,
-                    [0xcf, 0xfa, 0xed, 0xfe]
-                        | [0xfe, 0xed, 0xfa, 0xcf]
-                        | [0xce, 0xfa, 0xed, 0xfe]
-                        | [0xfe, 0xed, 0xfa, 0xce]
-                        | [0xca, 0xfe, 0xba, 0xbe]
-                        | [0xca, 0xfe, 0xba, 0xbf]
-                ) {
-                    continue;
-                }
-                let kind = crate::napcat::qq::macos::macho::arm64_kind(&mut file, size)?;
-                if ![2, 6, 8].contains(&kind) {
-                    return Err(invalid());
-                }
-                let payload = ResignPayload::inspect(&mut file, size, deadline)?;
-                images.insert(path.clone(), (kind, payload));
-            }
-        }
-        if images.is_empty() || roles.len() != bundles.len() {
-            return Err(invalid());
-        }
-        let mut covered = BTreeSet::new();
-        let mut targets = Vec::new();
-        for role in roles {
-            crate::core::deadline::check(deadline)?;
-            if !bundles.remove(&role.path) {
-                return Err(invalid());
-            }
-            let path = self.root.join(&role.path);
-            let framework = role.path.extension().is_some_and(|e| e == "framework");
-            let metadata = path
-                .join(if framework {
-                    "Resources/Info.plist"
-                } else {
-                    "Contents/Info.plist"
-                })
-                .canonicalize()
-                .map_err(|_| invalid())?;
-            if !metadata.starts_with(&path) {
-                return Err(invalid());
-            }
-            let metadata = metadata.strip_prefix(&self.root).map_err(|_| invalid())?;
-            if !matches!(self.entries.get(metadata).map(|e| &e.content), Some(Content::File { size, .. }) if *size <= 1024*1024)
-            {
-                return Err(invalid());
-            }
-            let mut input = self.signing_file(metadata)?;
-            let mut bytes = Vec::new();
-            std::io::Read::by_ref(&mut input)
-                .take(1024 * 1024 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|_| invalid())?;
-            let actual: [u8; 32] = Sha256::digest(&bytes).into();
-            if !matches!(&self.entries[metadata].content, Content::File { size, hash } if *size == bytes.len() as u64 && *hash == actual)
-                || Stamp::from(&input.metadata().map_err(|_| invalid())?) != self.stamps[metadata]
-            {
-                return Err(invalid());
-            }
-            let url = CFURL::from_path(&path, true).ok_or_else(invalid)?;
-            let code = SecStaticCode::from_path(&url, Flags::NONE).map_err(|_| invalid())?;
-            let (exe, identifier, name) = crate::native::macos_signing_info::bundle(&code, &bytes)?;
-            let executable = exe.canonicalize().map_err(|_| invalid())?;
-            if !executable.starts_with(&path)
-                || identifier != role.identifier
-                || name != role.executable
-                || executable
-                    .file_name()
-                    .is_none_or(|n| n != role.executable.as_str())
-            {
-                return Err(invalid());
-            }
-            let relative = executable
-                .strip_prefix(&self.root)
-                .map_err(|_| invalid())?
-                .to_path_buf();
-            let metadata_parent = metadata.parent().ok_or_else(invalid)?;
-            let seal = if framework {
-                metadata_parent.parent().ok_or_else(invalid)?
-            } else {
-                metadata_parent
-            }
-            .join("_CodeSignature/CodeResources");
-            let (kind, payload) = *images.get(&relative).ok_or_else(invalid)?;
-            let application = role.path.as_os_str().is_empty()
-                || role
-                    .path
-                    .extension()
-                    .is_some_and(|e| e == "app" || e == "xpc" || e == "appex");
-            if (application && kind != 2)
-                || (framework && kind != 6)
-                || (!application && !framework && ![6, 8].contains(&kind))
-                || (!application && role.policy != Policy::Native)
-                || !covered.insert(relative.clone())
-            {
-                return Err(invalid());
-            }
+        // 1. Standalone Mach-O binaries (deepest first).
+        machos.retain(|rel| !bundle_mains.contains(rel));
+        machos.sort_by(|a, b| depth(b).cmp(&depth(a)).then_with(|| a.cmp(b)));
+
+        // 2. Nested bundles (deepest first, root "" always last).
+        bundles.sort_by(|a, b| depth(b).cmp(&depth(a)).then_with(|| a.cmp(b)));
+
+        let mut targets = Vec::with_capacity(machos.len() + bundles.len());
+        for rel in machos {
             targets.push(SigningTarget {
-                path: role.path.clone(),
-                executable: relative,
-                policy: role.policy,
-                identifier: Some(role.identifier.clone()),
-                payload,
-                seal: Some(seal),
-            });
-        }
-        for (path, (_, payload)) in images.iter().filter(|(path, _)| !covered.contains(*path)) {
-            targets.push(SigningTarget {
-                path: path.clone(),
-                executable: path.clone(),
+                path: rel,
                 policy: Policy::Native,
-                identifier: None,
-                payload: *payload,
-                seal: None,
+                is_bundle: false,
             });
         }
-        targets.sort_by(|a, b| {
-            b.path
-                .components()
-                .count()
-                .cmp(&a.path.components().count())
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        if targets
-            .last()
-            .is_none_or(|t| !t.path.as_os_str().is_empty())
-        {
-            return Err(invalid());
+        for rel in bundles {
+            let policy = Policy::for_bundle(&rel);
+            targets.push(SigningTarget {
+                path: rel,
+                policy,
+                is_bundle: true,
+            });
         }
-        self.revalidate(deadline)?;
-        Ok(SigningPlan {
-            root: self.root.clone(),
-            fingerprint: self.fingerprint.clone(),
+
+        Ok(Self {
+            root: canonical,
             targets,
         })
     }
 
-    pub(super) fn signing_file(&self, relative: &Path) -> Result<File> {
-        let mut file = open(&self.root, None, true, false)?;
-        if Stamp::from(&file.metadata().map_err(|_| invalid())?) != self.stamps[Path::new("")] {
-            return Err(invalid());
-        }
-        let mut path = PathBuf::new();
-        for component in relative.components() {
-            path.push(component);
-            let entry = self.entries.get(&path).ok_or_else(invalid)?;
-            file = open(
-                &path,
-                Some(&file),
-                matches!(entry.content, Content::Directory),
-                false,
-            )?;
-            if Stamp::from(&file.metadata().map_err(|_| invalid())?) != self.stamps[&path] {
-                return Err(invalid());
-            }
-        }
-        Ok(file)
+    pub fn targets(&self) -> &[SigningTarget] {
+        &self.targets
     }
+
+    /// Execute ad-hoc re-signing directly with `/usr/bin/codesign` in inside-out order.
+    pub fn execute(&self, deadline: Instant) -> Result<()> {
+        crate::core::deadline::check(deadline)?;
+        let temp = tempfile::Builder::new()
+            .prefix("qq-cli-entitlements-")
+            .tempdir()
+            .map_err(|_| AppError::storage())?;
+        let main_plist = temp.path().join("main.plist");
+        let electron_plist = temp.path().join("electron.plist");
+        std::fs::write(&main_plist, Policy::Main.entitlements())
+            .map_err(|_| AppError::storage())?;
+        std::fs::write(&electron_plist, Policy::Electron.entitlements())
+            .map_err(|_| AppError::storage())?;
+
+        for target in &self.targets {
+            crate::core::deadline::check(deadline)?;
+            let full_path = if target.path.as_os_str().is_empty() {
+                self.root.clone()
+            } else {
+                self.root.join(&target.path)
+            };
+            let entitlements = match target.policy {
+                Policy::Main => Some(main_plist.as_path()),
+                Policy::Electron => Some(electron_plist.as_path()),
+                Policy::Native => None,
+            };
+            run_codesign(&full_path, entitlements)?;
+        }
+
+        crate::core::deadline::check(deadline)?;
+        verify_root(&self.root)
+    }
+}
+
+/// Discover and sign an `.app` copy inside-out in one call.
+pub fn sign_bundle(root: &Path, deadline: Instant) -> Result<SigningPlan> {
+    let plan = SigningPlan::discover(root, deadline)?;
+    plan.execute(deadline)?;
+    Ok(plan)
+}
+
+fn run_codesign(target: &Path, entitlements: Option<&Path>) -> Result<()> {
+    let mut cmd = Command::new("/usr/bin/codesign");
+    cmd.args([
+        "--force",
+        "--sign",
+        "-",
+        "--timestamp=none",
+        "--options",
+        "runtime",
+    ]);
+    if let Some(plist) = entitlements {
+        cmd.arg("--entitlements").arg(plist);
+    }
+    let output = cmd
+        .arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|_| signing_failed())?;
+    if !output.status.success() {
+        return Err(signing_failed());
+    }
+    Ok(())
+}
+
+fn verify_root(root: &Path) -> Result<()> {
+    let output = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict"])
+        .arg(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|_| signing_failed())?;
+    if !output.status.success() {
+        return Err(signing_failed());
+    }
+    Ok(())
+}
+
+fn walk(
+    root: &Path,
+    relative: &Path,
+    bundles: &mut Vec<PathBuf>,
+    machos: &mut Vec<PathBuf>,
+    deadline: Instant,
+) -> Result<()> {
+    crate::core::deadline::check(deadline)?;
+    let full = if relative.as_os_str().is_empty() {
+        root.to_owned()
+    } else {
+        root.join(relative)
+    };
+    let meta = std::fs::symlink_metadata(&full).map_err(|_| signing_failed())?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    if meta.is_dir() {
+        let is_bundle = relative.as_os_str().is_empty()
+            || relative
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| BUNDLE_EXTENSIONS.contains(&e));
+        if is_bundle {
+            bundles.push(relative.to_owned());
+        }
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(&full)
+            .map_err(|_| signing_failed())?
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(|_| signing_failed())?
+            .into_iter()
+            .map(|e| e.file_name().into())
+            .collect();
+        entries.sort();
+        for name in entries {
+            // Skip `_CodeSignature` directories when scanning for Mach-O files.
+            if name == Path::new("_CodeSignature") {
+                continue;
+            }
+            let child_rel = if relative.as_os_str().is_empty() {
+                name
+            } else {
+                relative.join(name)
+            };
+            walk(root, &child_rel, bundles, machos, deadline)?;
+        }
+    } else if meta.is_file() && meta.len() >= 32 && is_macho(&full) {
+        machos.push(relative.to_owned());
+    }
+    Ok(())
+}
+
+fn is_macho(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let mut header = [0u8; 8];
+    if file.read_exact(&mut header).is_err() {
+        return false;
+    }
+    match header[..4] {
+        // Thin Mach-O 32/64 little/big endian
+        [0xcf, 0xfa, 0xed, 0xfe]
+        | [0xfe, 0xed, 0xfa, 0xcf]
+        | [0xce, 0xfa, 0xed, 0xfe]
+        | [0xfe, 0xed, 0xfa, 0xce] => true,
+        // Fat Mach-O 32/64 (distinguish from Java .class 0xcafebabe by nfat_arch in 1..=16)
+        [0xca, 0xfe, 0xba, 0xbe] | [0xca, 0xfe, 0xba, 0xbf] => {
+            let count = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+            (1..=16).contains(&count)
+        }
+        _ => false,
+    }
+}
+
+fn bundle_main_executable(root: &Path, bundle_rel: &Path) -> Option<PathBuf> {
+    let bundle_dir = if bundle_rel.as_os_str().is_empty() {
+        root.to_owned()
+    } else {
+        root.join(bundle_rel)
+    };
+    let is_framework = bundle_rel.extension().is_some_and(|e| e == "framework");
+    let plist_path = if is_framework {
+        bundle_dir.join("Resources/Info.plist")
+    } else {
+        bundle_dir.join("Contents/Info.plist")
+    };
+    let value = plist::Value::from_file(&plist_path).ok()?;
+    let executable = value
+        .as_dictionary()?
+        .get("CFBundleExecutable")?
+        .as_string()?;
+    if executable.is_empty() || executable.contains(['/', '\\']) {
+        return None;
+    }
+    let candidate = if is_framework {
+        bundle_dir.join(executable)
+    } else {
+        bundle_dir.join("Contents/MacOS").join(executable)
+    };
+    let canonical = candidate.canonicalize().ok()?;
+    canonical.strip_prefix(root).ok().map(Path::to_owned)
+}
+
+fn depth(path: &Path) -> usize {
+    path.components().count()
+}
+
+fn signing_failed() -> AppError {
+    AppError::new(
+        "MACOS_SIGNING_FAILED",
+        "Failed to re-sign the dedicated macOS application bundle.",
+        3,
+    )
 }

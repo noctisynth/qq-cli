@@ -59,7 +59,7 @@ pub type Seconds = Bounded<300>;
 pub type StartupSeconds = Bounded<
     {
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            1800
+            600
         } else {
             300
         }

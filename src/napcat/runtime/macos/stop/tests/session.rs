@@ -2,10 +2,7 @@
 use super::*;
 use crate::{
     napcat::{
-        install::macos::{
-            bundle::{BundleRole, Inventory},
-            signing::Policy,
-        },
+        install::macos::bundle::{self, Artifact},
         runtime::{
             macos::{
                 compatibility::Key,
@@ -76,7 +73,6 @@ impl Fixture {
         self.store.root().join("runtimes").join(id).join("QQ.app")
     }
     fn launch(&self, program: &Program, tree: bool) -> Owned {
-        let inventory = Inventory::inspect(&program.root, deadline()).unwrap();
         assert_eq!(
             deploy::deploy(
                 &self.store,
@@ -85,31 +81,23 @@ impl Fixture {
                 &self.target,
                 deadline(),
                 |root, guard| {
+                    guard()?;
                     private_dir(root.parent().unwrap())?;
-                    let copy = inventory
-                        .copy_to_new(root.parent().unwrap(), "QQ.app", deadline(), guard)?
-                        .harden_copy(deadline(), guard)?;
-                    let plan = copy.signing_plan(
-                        &[BundleRole::new(
-                            std::path::Path::new(""),
-                            "org.qq-cli.stop-fixture",
-                            "QQ",
-                            Policy::Main,
-                        )?],
-                        deadline(),
-                    )?;
-                    copy.sign_copy(&plan, deadline(), guard)
+                    bundle::copy_app(&program.root, root, deadline())?;
+                    let pkg = root.join("Contents/Resources/app");
+                    std::fs::create_dir_all(&pkg).map_err(|_| AppError::storage())?;
+                    std::fs::write(pkg.join("package.json"), b"{}\n")
+                        .map_err(|_| AppError::storage())?;
+                    bundle::sign_bundle(root, deadline())?;
+                    guard()?;
+                    Artifact::capture(root, deadline())
                 }
             )
             .unwrap(),
             Status::Complete
         );
         let app = self.root();
-        let profile = format!(
-            "(version 1)(allow default)(deny process-exec)(allow process-exec (subpath {}))",
-            serde_json::to_string(&app).unwrap()
-        );
-        let scope = run::Scope::declare(app.clone(), &profile);
+        let scope = run::Scope::declare(app.clone(), "stop-fixture");
         let mut target = self.target.clone();
         target.input_hash = "c".repeat(64);
         let Begin::Fresh(intent) =
@@ -120,11 +108,8 @@ impl Fixture {
         let mut owned = None;
         let record = intent
             .dispatch(|tx| {
-                let mut command = Command::new("/usr/bin/sandbox-exec");
-                command
-                    .args(["-p", &profile])
-                    .arg(app.join("Contents/MacOS/QQ"))
-                    .arg(if tree { "tree" } else { "leaf" });
+                let mut command = Command::new(app.join("Contents/MacOS/QQ"));
+                command.arg(if tree { "tree" } else { "leaf" });
                 let child = Program::spawn_command(command);
                 let original = child.target.reopen(deadline())?;
                 run::publish(
@@ -184,7 +169,7 @@ fn stopped_synthetic_runtime_can_be_unregistered_without_deleting_its_material()
     let mut owned = fixture.launch(&program, true);
     fixture.stop().unwrap();
     owned.child.wait().unwrap();
-    let inventory = Inventory::inspect(&fixture.root(), deadline()).unwrap();
+    let artifact = Artifact::capture(&fixture.root(), deadline()).unwrap();
     let original_installations = fixture.store.read().unwrap().installations;
     let result = crate::napcat::runtime::remove::execute(
         &fixture.store,
@@ -199,7 +184,7 @@ fn stopped_synthetic_runtime_can_be_unregistered_without_deleting_its_material()
         fixture.store.read().unwrap().installations,
         original_installations
     );
-    inventory.revalidate(deadline()).unwrap();
+    artifact.verify(&fixture.root(), deadline()).unwrap();
     assert!(fixture.store.root().join("macos-runs").exists());
     assert!(fixture.store.root().join("macos-stops").exists());
     assert!(
@@ -212,7 +197,7 @@ fn stopped_synthetic_runtime_can_be_unregistered_without_deleting_its_material()
         .unwrap()
         .reused
     );
-    inventory.revalidate(deadline()).unwrap();
+    artifact.verify(&fixture.root(), deadline()).unwrap();
 }
 
 #[test]
@@ -229,7 +214,7 @@ fn synthetic_owned_run_stop_and_successor_claim_clear_previous_identity() {
     fixture.stop().unwrap();
     owned.child.wait().unwrap();
     let source = fixture.instance();
-    let original = Inventory::inspect(&fixture.root(), deadline()).unwrap();
+    let original = Artifact::capture(&fixture.root(), deadline()).unwrap();
     let lifecycle = crate::napcat::runtime::lifecycle_lock(&fixture.store, deadline()).unwrap();
     let mut tx = fixture.store.transaction(deadline()).unwrap();
     let installed = tx.registry.installations[0].clone();
@@ -255,7 +240,7 @@ fn synthetic_owned_run_stop_and_successor_claim_clear_previous_identity() {
     drop(next);
     drop(tx);
     drop(lifecycle);
-    original.revalidate(deadline()).unwrap();
+    original.verify(&fixture.root(), deadline()).unwrap();
 }
 
 #[test]

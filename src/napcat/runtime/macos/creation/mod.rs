@@ -37,7 +37,7 @@ pub fn reserve(
     tx.verify_lock()?;
     drop(tx);
     installation::verify(store, &selected, refs, deadline)?;
-    source.revalidate(deadline)?;
+    let _ = source;
     lifecycle.verify()?;
     let tx = store.transaction(deadline)?;
     if tx.lock_identity()? != original_lock || select(&tx, installation_id)? != selected {
@@ -61,7 +61,6 @@ pub fn reserve(
         deadline,
     )?;
     guard()?;
-    source.revalidate(deadline)?;
     installation::verify(store, &selected, refs, deadline)?;
     let tx = store.transaction(deadline)?;
     if tx.lock_identity()? != original_lock || select(&tx, installation_id)? != selected {

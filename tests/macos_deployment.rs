@@ -2,10 +2,7 @@
 use qq_cli::{
     core::error::AppError,
     napcat::{
-        install::macos::{
-            bundle::{BundleRole, Inventory},
-            signing::Policy,
-        },
+        install::macos::bundle::{self, Artifact},
         runtime::macos::deploy::{self, Status, Target},
     },
     storage::{
@@ -20,9 +17,11 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(30)
 }
+
 fn setup() -> (tempfile::TempDir, Store, References, Target) {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
@@ -57,6 +56,7 @@ fn setup() -> (tempfile::TempDir, Store, References, Target) {
     };
     (temp, store, references, target)
 }
+
 fn root(store: &Store, target: &Target) -> PathBuf {
     let id = format!(
         "{:x}",
@@ -64,6 +64,7 @@ fn root(store: &Store, target: &Target) -> PathBuf {
     );
     store.root().join("runtimes").join(id).join("QQ.app")
 }
+
 #[test]
 fn failure_or_interruption_never_replays_even_with_a_different_key() {
     for panic in [false, true] {
@@ -114,8 +115,9 @@ fn failure_or_interruption_never_replays_even_with_a_different_key() {
         assert_eq!(calls.get(), 1);
     }
 }
+
 #[test]
-fn an_inspected_tree_cannot_be_published_as_a_completed_deployment() {
+fn incomplete_tree_cannot_be_published_as_a_completed_deployment() {
     let (_temp, store, refs, target) = setup();
     assert_eq!(
         deploy::deploy(
@@ -127,14 +129,15 @@ fn an_inspected_tree_cannot_be_published_as_a_completed_deployment() {
             |root, guard| {
                 guard()?;
                 std::fs::create_dir_all(root).unwrap();
-                std::fs::write(root.join("data"), b"unsigned").unwrap();
-                Inventory::inspect(root, deadline())
+                std::fs::write(root.join("data"), b"incomplete").unwrap();
+                Artifact::capture(root, deadline())
             }
         )
         .unwrap(),
         Status::Unknown
     );
 }
+
 #[test]
 fn changed_registry_or_replaced_state_lock_preserves_unknown_outcome() {
     for replace in [false, true] {
@@ -163,33 +166,33 @@ fn changed_registry_or_replaced_state_lock_preserves_unknown_outcome() {
         );
     }
 }
+
 fn source(base: &Path) -> PathBuf {
     let app = base.join("Synthetic.app");
     std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-    std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+    std::fs::create_dir_all(app.join("Contents/Resources/app")).unwrap();
     std::fs::copy(
         std::env::current_exe().unwrap(),
-        app.join("Contents/MacOS/Main"),
+        app.join("Contents/MacOS/QQ"),
     )
     .unwrap();
-    std::fs::write(app.join("Contents/Info.plist"),b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>org.qq-cli.synthetic</string><key>CFBundleExecutable</key><string>Main</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>").unwrap();
-    std::fs::write(app.join("Contents/Resources/data"), b"synthetic resource").unwrap();
-    assert!(
-        std::process::Command::new("/usr/bin/codesign")
-            .args(["--force", "--sign", "-", "--timestamp=none"])
-            .arg(&app)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    std::fs::write(
+        app.join("Contents/Info.plist"),
+        b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>org.qq-cli.synthetic</string><key>CFBundleExecutable</key><string>QQ</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>",
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("Contents/Resources/app/package.json"),
+        b"{\"main\":\"./original.js\"}\n",
+    )
+    .unwrap();
     app
 }
+
 #[test]
 fn completed_signed_copy_is_authenticated_rechecked_and_never_reexecuted() {
     let (temp, store, refs, target) = setup();
     let source = source(&temp.path().canonicalize().unwrap());
-    let original = Inventory::inspect(&source, deadline()).unwrap();
     let result = deploy::deploy(
         &store,
         &refs,
@@ -203,19 +206,9 @@ fn completed_signed_copy_is_authenticated_rechecked_and_never_reexecuted() {
                 .mode(0o700)
                 .create(root.parent().unwrap())
                 .unwrap();
-            let copy = original
-                .copy_to_new(root.parent().unwrap(), "QQ.app", deadline(), guard)?
-                .harden_copy(deadline(), guard)?;
-            let plan = copy.signing_plan(
-                &[BundleRole::new(
-                    Path::new(""),
-                    "org.qq-cli.synthetic",
-                    "Main",
-                    Policy::Main,
-                )?],
-                deadline(),
-            )?;
-            copy.sign_copy(&plan, deadline(), guard)
+            bundle::copy_app(&source, root, deadline())?;
+            bundle::sign_bundle(root, deadline())?;
+            Artifact::capture(root, deadline())
         },
     )
     .unwrap();
@@ -240,12 +233,11 @@ fn completed_signed_copy_is_authenticated_rechecked_and_never_reexecuted() {
     changed.input_hash = "c".repeat(64);
     assert!(deploy::recover(&store, &refs, &changed, deadline()).is_err());
     std::fs::write(
-        root(&store, &target).join("Contents/Resources/data"),
+        root(&store, &target).join("Contents/Resources/app/package.json"),
         b"changed",
     )
     .unwrap();
     assert!(deploy::recover(&store, &refs, &target, deadline()).is_err());
-    original.revalidate(deadline()).unwrap();
 }
 
 fn child(store: &Store, mode: &str) -> std::process::Child {
@@ -258,6 +250,7 @@ fn child(store: &Store, mode: &str) -> std::process::Child {
         .spawn()
         .unwrap()
 }
+
 #[test]
 fn deployment_child_fixture() {
     use std::io::Write;
@@ -304,6 +297,7 @@ fn deployment_child_fixture() {
         assert_eq!(result.unwrap(), Status::Unknown);
     }
 }
+
 #[test]
 fn independent_processes_share_one_deployment_claim() {
     let (_temp, store, _refs, _target) = setup();
@@ -316,6 +310,7 @@ fn independent_processes_share_one_deployment_claim() {
         b"effect\n"
     );
 }
+
 #[test]
 fn abrupt_process_exit_retains_claim_and_blocks_replay_across_keys() {
     let (_temp, store, refs, target) = setup();

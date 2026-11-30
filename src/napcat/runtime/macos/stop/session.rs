@@ -137,7 +137,7 @@ pub(in crate::napcat::runtime::macos) fn locked(
     let files = match (&deployed, &record.origin) {
         (Some(deployed), Some(origin)) => Some(ExecutableSet::open(
             origin.scope.as_ref().ok_or_else(unverifiable)?.app(),
-            &deployed.inventory.execution_paths(deadline)?,
+            &deployed.execution_paths(deadline)?,
             deadline,
         )?),
         _ => None,
@@ -214,7 +214,7 @@ impl Operation<'_> {
         }
         // A fresh full digest, not the metadata cache, closes the stop proof.
         if let Some(deployed) = &self.deployed {
-            deployed.inventory.revalidate(deadline)?;
+            deployed.verify(deadline)?;
         }
         self.guard()?;
         let mut complete = self.record.clone();

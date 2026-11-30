@@ -5,7 +5,7 @@ use super::{start, stop};
 use crate::{
     core::error::{AppError, Result},
     napcat::{
-        install::{installation, macos::source::image::acquire},
+        install::{installation, macos::source::Source},
         runtime::{generation, instance_creation, lifecycle_lock},
     },
     storage::{
@@ -191,9 +191,8 @@ fn preflight(
         ));
     }
     installation::verify(context.store, installed, context.references, deadline)?;
-    // Verify availability of the exact pinned image before affecting the old
-    // session. Mounting/signing the successor remains in normal preparation.
-    acquire::acquire(context.store, None, deadline)?;
+    // Verify a usable QQ source is available before stopping the existing session.
+    Source::preflight_available(context.store, deadline)?;
     if matches!(
         current.state.as_str(),
         "starting" | "login_required" | "ready"

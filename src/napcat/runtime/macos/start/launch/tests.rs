@@ -33,7 +33,7 @@ fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(30)
 }
 #[test]
-fn actual_sandbox_child_is_recorded_once_and_cannot_write_or_execute_outside_its_app() {
+fn direct_child_is_recorded_once_with_isolated_environment() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
     let store = Store::new(base.join("state"));
@@ -89,31 +89,32 @@ fn actual_sandbox_child_is_recorded_once_and_cannot_write_or_execute_outside_its
     let app = layout.directory().join("QQ.app/Contents/MacOS");
     std::fs::create_dir_all(&app).unwrap();
     let marker = layout.directory().join("temp/entered");
-    let outside = base.join("outside");
-    // This is an existing project file, never a private account or credential.
-    let denied_read = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let expected_home = layout.profile_home().to_owned();
+    let expected_workdir = layout.directory().join("napcat-data");
     let c_string = |path: &Path| serde_json::to_string(path.to_str().unwrap()).unwrap();
     let code = format!(
         r#"#include <stdio.h>
 #include <unistd.h>
-#include <sys/wait.h>
 #include <stdlib.h>
 #include <string.h>
 int main(void) {{
- FILE *f=fopen({outside},"w"); int write_denied=!f; if(f) fclose(f);
- f=fopen({read},"r"); int read_denied=!f; if(f) fclose(f);
- pid_t p=fork(); if(p==0){{execl("/usr/bin/true","true",NULL);_exit(99);}}
- int status=0; waitpid(p,&status,0);
- int exec_denied=WIFEXITED(status)&&WEXITSTATUS(status)==99;
- f=fopen({marker},"w"); if(!f) return 2;
+ FILE *f=fopen({marker},"w"); if(!f) return 2;
+ const char *home=getenv("HOME");
+ const char *cfhome=getenv("CFFIXED_USER_HOME");
+ const char *workdir=getenv("NAPCAT_WORKDIR");
  const char *jwt=getenv("NAPCAT_WEBUI_JWT_SECRET_KEY");
- fprintf(f,"%d %d %d %d",write_denied,read_denied,exec_denied,jwt&&strlen(jwt)==64); fclose(f);
+ fprintf(f,"%d %d %d %d",
+   home&&strcmp(home,{home})==0,
+   cfhome&&strcmp(cfhome,{home})==0,
+   workdir&&strcmp(workdir,{workdir})==0,
+   jwt&&strlen(jwt)==64);
+ fclose(f);
  for(int i=0;i<60;i++) sleep(1); return 0;
 }}
 "#,
-        outside = c_string(&outside),
-        read = c_string(&denied_read),
-        marker = c_string(&marker)
+        marker = c_string(&marker),
+        home = c_string(&expected_home),
+        workdir = c_string(&expected_workdir),
     );
     let c = base.join("fixture.c");
     std::fs::write(&c, code).unwrap();
@@ -286,5 +287,4 @@ int main(void) {{
     let pid = rustix::process::Pid::from_raw(owner.identity().process_id() as i32).unwrap();
     rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::empty()).unwrap();
     assert_eq!(observed, "1 1 1 1");
-    assert!(!outside.exists());
 }

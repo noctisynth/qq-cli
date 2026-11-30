@@ -1,26 +1,23 @@
-//! Ordered deployment effects. Source/installation authentication and persistent
-//! intent belong to Plan; this kernel also supports original synthetic fixtures.
+//! Ordered deployment effects: publish adapter, clone/copy QQ.app, patch package.json,
+//! and dynamically re-sign inside-out with `/usr/bin/codesign`.
 use super::*;
-use crate::napcat::install::macos::bundle::{BundleRole, Inventory};
+use crate::napcat::install::macos::bundle::{self, Artifact};
 use crate::storage::state::private_dir;
 
 pub struct Assembly<'a> {
-    pub source: &'a Inventory,
-    pub roles: &'a [BundleRole],
+    pub source_root: &'a Path,
     pub prepared: &'a Prepared,
     pub adapter: &'a AdapterPlan,
     pub package: &'a PackageEdit,
 }
+
 impl Assembly<'_> {
-    /// Caller authenticates all inputs and holds durable deployment authority.
-    /// Host must dispatch copy, signer-supervisor and policy private workers.
-    /// Failure retains partial files and never permits replay or startup.
     pub fn execute(
         &self,
         root: &Path,
         deadline: Instant,
         guard: impl Fn() -> Result<()>,
-    ) -> Result<Inventory> {
+    ) -> Result<Artifact> {
         crate::core::deadline::check(deadline)?;
         guard()?;
         let expected = self.prepared.adapter_plan()?;
@@ -41,58 +38,13 @@ impl Assembly<'_> {
             Ok(())
         };
         checked()?;
-        let copy = self
-            .source
-            .copy_to_new_isolated(
-                self.prepared.current_directory(),
-                "QQ.app",
-                deadline,
-                checked,
-            )
-            .map_err(|e| {
-                stage(
-                    e,
-                    "Application copy verification failed; retain the partial copy.",
-                )
-            })?;
-        let copy = copy.harden_copy(deadline, checked).map_err(|e| {
-            stage(
-                e,
-                "Application permission hardening verification failed; retain the partial copy.",
-            )
-        })?;
-        let copy = self
-            .prepared
-            .deploy_package(copy, self.package, deadline, checked)
-            .map_err(|e| {
-                stage(
-                    e,
-                    "Application entry deployment verification failed; retain the partial copy.",
-                )
-            })?;
-        let plan = copy.signing_plan(self.roles, deadline).map_err(|e| {
-            stage(
-                e,
-                "Application signing plan verification failed; retain the partial copy.",
-            )
-        })?;
+        bundle::copy_app(self.source_root, root, deadline)?;
         checked()?;
-        let copy = copy
-            .sign_copy_supervised(&plan, deadline, checked)
-            .map_err(|e| {
-                stage(
-                    e,
-                    "Application signing verification failed; retain the partial copy.",
-                )
-            })?;
+        self.prepared
+            .deploy_package(root, self.package, deadline, checked)?;
         checked()?;
-        Ok(copy)
+        bundle::sign_bundle(root, deadline)?;
+        checked()?;
+        Artifact::capture(root, deadline)
     }
-}
-
-fn stage(mut error: AppError, message: &'static str) -> AppError {
-    if error.code == "MACOS_BUNDLE_CHANGED" {
-        error.message = message;
-    }
-    error
 }

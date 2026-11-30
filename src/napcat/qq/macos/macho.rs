@@ -3,11 +3,6 @@ use super::super::metadata_error;
 use crate::core::error::Result;
 use std::io::{Read, Seek, SeekFrom};
 
-mod signature;
-pub(crate) use signature::ResignPayload;
-#[cfg(test)]
-pub(crate) use signature::tests::thin_fixture as resign_fixture;
-
 const ARM64: u32 = 0x0100000c;
 fn read<const N: usize>(file: &mut (impl Read + Seek), at: u64) -> Result<[u8; N]> {
     let mut bytes = [0; N];
@@ -49,11 +44,8 @@ struct Slice {
     subtype: u32,
     offset: u64,
     size: u64,
-    alignment: u32,
 }
 struct Layout {
-    format: u32,
-    table_end: u64,
     slices: Vec<Slice>,
 }
 fn layout(file: &mut (impl Read + Seek), size: u64) -> Result<Layout> {
@@ -63,14 +55,11 @@ fn layout(file: &mut (impl Read + Seek), size: u64) -> Result<Layout> {
     let header = read::<12>(file, 0)?;
     if header[..4] == [0xcf, 0xfa, 0xed, 0xfe] {
         return Ok(Layout {
-            format: 0,
-            table_end: 0,
             slices: vec![Slice {
                 cpu: le(&header[4..8]),
                 subtype: le(&header[8..12]),
                 offset: 0,
                 size,
-                alignment: 0,
             }],
         });
     }
@@ -128,14 +117,9 @@ fn layout(file: &mut (impl Read + Seek), size: u64) -> Result<Layout> {
             subtype,
             offset,
             size: length,
-            alignment,
         });
     }
-    Ok(Layout {
-        format,
-        table_end,
-        slices,
-    })
+    Ok(Layout { slices })
 }
 
 fn thin(file: &mut (impl Read + Seek), offset: u64, size: u64) -> Result<u32> {

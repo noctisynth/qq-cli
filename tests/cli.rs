@@ -57,7 +57,11 @@ fn macos_doctor_describes_managed_preparation_without_creating_state_or_claiming
     let qq = checks.iter().find(|v| v["name"] == "managed_qq").unwrap();
     assert_eq!(qq["state"], "required");
     assert_eq!(qq["code"], "QQ_PREPARATION_REQUIRED");
-    assert_eq!(qq["qqBuild"], "53644");
+    assert!(
+        qq["qqBuild"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    );
     assert!(!checks.iter().any(|v| v["name"] == "qq"));
     assert_eq!(
         checks
@@ -222,8 +226,8 @@ fn macos_version_limits_refuse_before_credentials_and_keep_the_registered_run() 
     }
     let update = qq_cli::cli::registry::get("napcat.update").unwrap();
     let timeout = &update["inputSchema"]["properties"]["timeout"];
-    assert_eq!(timeout["default"], 900);
-    assert_eq!(timeout["maximum"], 1800);
+    assert_eq!(timeout["default"], 120);
+    assert_eq!(timeout["maximum"], 600);
 }
 
 #[test]
@@ -747,17 +751,17 @@ fn every_root_group_and_leaf_help_entry_is_available_offline() {
 fn macos_start_has_its_own_preparation_budget_and_missing_installation_is_actionable_without_state_creation()
  {
     let cli = Cli::try_parse_from(["qq-cli", "napcat", "start"]).unwrap();
-    assert_eq!(cli.command.timeout_seconds(), 900);
-    assert!(Cli::try_parse_from(["qq-cli", "napcat", "start", "--timeout", "1800"]).is_ok());
-    assert!(Cli::try_parse_from(["qq-cli", "napcat", "start", "--timeout", "1801"]).is_err());
+    assert_eq!(cli.command.timeout_seconds(), 120);
+    assert!(Cli::try_parse_from(["qq-cli", "napcat", "start", "--timeout", "600"]).is_ok());
+    assert!(Cli::try_parse_from(["qq-cli", "napcat", "start", "--timeout", "601"]).is_err());
     let schema = qq_cli::cli::registry::get("napcat.start").unwrap();
     assert_eq!(
         schema["inputSchema"]["properties"]["timeout"]["default"],
-        900
+        120
     );
     assert_eq!(
         schema["inputSchema"]["properties"]["timeout"]["maximum"],
-        1800
+        600
     );
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");

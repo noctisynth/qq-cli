@@ -38,7 +38,7 @@ pub fn inspect_original(executable: &Path, deadline: Instant) -> Result<Original
         .and_then(Path::parent)
         .and_then(Path::parent)
         .ok_or_else(metadata_error)?;
-    let origin = crate::native::macos_signature::verify_isolated(root, deadline)?;
+    let origin = crate::native::macos_signature::verify_original(root, deadline)?;
     let repeated = inspect(&application.executable, deadline)?;
     if repeated.fingerprint != application.fingerprint || repeated.id != application.id {
         return Err(metadata_error());

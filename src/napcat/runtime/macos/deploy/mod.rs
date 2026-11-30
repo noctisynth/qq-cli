@@ -1,7 +1,7 @@
 //! At-most-once instance app deployment. Authenticated observations never restore
 //! mutation authority or grant process ownership/startup permission.
 use crate::core::error::{AppError, Result};
-use crate::napcat::install::macos::bundle::{Artifact, Inventory};
+use crate::napcat::install::macos::bundle::{self, Artifact};
 use crate::storage::{
     config::read_json,
     references::References,
@@ -191,7 +191,8 @@ pub fn completed_target(
 }
 pub(super) struct Completed {
     pub target: Target,
-    pub inventory: Inventory,
+    root: PathBuf,
+    artifact: Artifact,
     record: Record,
 }
 impl Completed {
@@ -202,18 +203,24 @@ impl Completed {
             Sha256::digest(serde_json::to_vec(&self.record).map_err(|_| invalid())?)
         ))
     }
+    pub fn execution_paths(&self, deadline: Instant) -> Result<Vec<PathBuf>> {
+        bundle::execution_paths(&self.root, deadline)
+    }
+    pub fn verify(&self, deadline: Instant) -> Result<()> {
+        self.artifact.verify(&self.root, deadline)
+    }
     pub fn verify_in(
         &self,
         tx: &Transaction<'_>,
         refs: &References,
         deadline: Instant,
     ) -> Result<()> {
-        let (path, _) = paths(tx.store(), &self.target)?;
+        let (path, root) = paths(tx.store(), &self.target)?;
         binding(tx, &self.target)?;
         if load(&path, refs)?.as_ref() != Some(&self.record) {
             return Err(invalid());
         }
-        self.inventory.verify_identity(deadline)?;
+        self.artifact.verify(&root, deadline)?;
         tx.verify_lock()
     }
 }
@@ -240,11 +247,13 @@ pub(super) fn completed_inventory(
         return Err(unknown());
     };
     let (_, root) = paths(store, &record.target)?;
-    let inventory = artifact.inspect(&root, deadline)?;
+    artifact.verify(&root, deadline)?;
+    let artifact = artifact.clone();
     tx.verify_lock()?;
     Ok(Some(Completed {
         target: record.target.clone(),
-        inventory,
+        root,
+        artifact,
         record,
     }))
 }
@@ -278,7 +287,7 @@ pub fn deploy(
     request_id: &str,
     target: &Target,
     deadline: Instant,
-    operation: impl FnOnce(&Path, &dyn Fn() -> Result<()>) -> Result<Inventory>,
+    operation: impl FnOnce(&Path, &dyn Fn() -> Result<()>) -> Result<Artifact>,
 ) -> Result<Status> {
     crate::core::deadline::check(deadline)?;
     crate::core::domain::request_key(request_id).map_err(|_| invalid())?;
@@ -340,8 +349,11 @@ pub fn deploy(
         lifecycle.verify()
     };
     guard()?;
-    let result = operation(&root, &guard)
-        .and_then(|inventory| inventory.finish_deployment(&root, deadline, &guard));
+    let result = operation(&root, &guard).and_then(|artifact| {
+        artifact.verify(&root, deadline)?;
+        guard()?;
+        Ok(artifact)
+    });
     // After an effect, failure/lost authority never permits another dispatch.
     // If cancellation prevents publication the durable Pending remains unknown.
     guard().map_err(|_| unknown())?;

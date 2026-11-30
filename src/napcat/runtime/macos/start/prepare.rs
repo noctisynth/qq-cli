@@ -70,7 +70,6 @@ pub fn for_version(
         if instance.run_id != checkpoint.plan.run_id || instance.installation_id != installed.id {
             return Err(conflict());
         }
-        source::retire(context, request, deadline)?;
         if let Some(deployment) =
             deploy::completed_target(context.store, context.references, &instance, deadline)?
         {
@@ -88,7 +87,7 @@ pub fn for_version(
             });
         }
     }
-    source::with_source(context, request, deadline, |source, deadline| {
+    source::with_source(context, deadline, |source, deadline| {
         let reservation = creation::reserve(
             context.store,
             context.references,

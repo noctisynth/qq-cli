@@ -1,176 +1,199 @@
-//! Fixed DMG byte observation, not a mount receipt or an application source.
+//! DMG verification and standard hdiutil mount guard.
 pub mod acquire;
-pub mod attach;
-pub mod journal;
-pub mod mounted;
-mod quarantine;
-pub mod release;
-mod supervision;
-pub mod transition;
 
 use crate::core::error::{AppError, Result};
-use crate::storage::state::reject_links;
-use rustix::fs::{Mode, OFlags};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
-    os::unix::fs::MetadataExt,
+    io::Read,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::Instant,
 };
 
-#[derive(PartialEq, Eq, serde::Serialize)]
-struct Stamp {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
-fn stamp(file: &File) -> Result<Stamp> {
-    let m = file.metadata().map_err(|_| invalid())?;
-    if !m.is_file() {
-        return Err(invalid());
-    }
-    Ok(Stamp {
-        device: m.dev(),
-        inode: m.ino(),
-        size: m.len(),
-        modified: (m.mtime(), m.mtime_nsec()),
-        changed: (m.ctime(), m.ctime_nsec()),
-    })
-}
-fn open(path: &Path) -> Result<File> {
-    reject_links(path)?;
-    if !path.is_absolute() || path.canonicalize().map_err(|_| invalid())? != path {
-        return Err(invalid());
-    }
-    rustix::fs::open(
-        path,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map(File::from)
-    .map_err(|_| invalid())
-}
-/// Owns the exact opened input and compares it with the current path on each check.
-/// Future mount dispatch must revalidate it at its own effect boundary.
 pub struct Image {
     path: PathBuf,
-    file: File,
-    stamp: Stamp,
+    size: u64,
     digest: String,
-    quarantine: Option<Vec<u8>>,
 }
+
 impl Image {
     pub fn inspect(path: &Path, deadline: Instant) -> Result<Self> {
         Self::inspect_expected(path, super::DMG_BYTES, super::DMG_SHA256, deadline)
     }
-    fn inspect_expected(path: &Path, bytes: u64, digest: &str, deadline: Instant) -> Result<Self> {
+
+    pub(crate) fn inspect_expected(
+        path: &Path,
+        bytes: u64,
+        digest: &str,
+        deadline: Instant,
+    ) -> Result<Self> {
         crate::core::deadline::check(deadline)?;
-        let file = open(path)?;
-        let original = stamp(&file)?;
-        let quarantine = quarantine::read(&file)?;
-        if original.size != bytes {
-            return Err(invalid());
-        }
-        let image = Self {
-            path: path.into(),
-            file,
-            stamp: original,
-            digest: digest.into(),
-            quarantine,
-        };
-        image.revalidate(deadline)?;
-        Ok(image)
-    }
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-    pub fn revalidate(&self, deadline: Instant) -> Result<()> {
-        crate::core::deadline::check(deadline)?;
-        if stamp(&self.file)? != self.stamp
-            || stamp(&open(&self.path)?)? != self.stamp
-            || quarantine::read(&self.file)? != self.quarantine
-        {
+        let canonical = path.canonicalize().map_err(|_| invalid())?;
+        let mut file = File::open(&canonical).map_err(|_| invalid())?;
+        let meta = file.metadata().map_err(|_| invalid())?;
+        if !meta.is_file() || meta.len() != bytes {
             return Err(invalid());
         }
         let mut hash = Sha256::new();
-        let mut offset = 0u64;
         let mut buffer = [0u8; 65536];
-        while offset < self.stamp.size {
+        let mut read_bytes = 0u64;
+        loop {
             crate::core::deadline::check(deadline)?;
-            let size = usize::try_from((self.stamp.size - offset).min(buffer.len() as u64))
-                .map_err(|_| invalid())?;
-            let count = rustix::io::pread(&self.file, &mut buffer[..size], offset)
-                .map_err(|_| invalid())?;
-            if count == 0 {
-                return Err(invalid());
+            let n = file.read(&mut buffer).map_err(|_| invalid())?;
+            if n == 0 {
+                break;
             }
-            hash.update(&buffer[..count]);
-            offset += count as u64;
+            hash.update(&buffer[..n]);
+            read_bytes += n as u64;
         }
-        if format!("{:x}", hash.finalize()) != self.digest
-            || stamp(&self.file)? != self.stamp
-            || stamp(&open(&self.path)?)? != self.stamp
-            || quarantine::read(&self.file)? != self.quarantine
-        {
+        if read_bytes != bytes || format!("{:x}", hash.finalize()) != digest {
             return Err(invalid());
         }
-        crate::core::deadline::check(deadline)
+        Ok(Self {
+            path: canonical,
+            size: bytes,
+            digest: digest.into(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub fn digest(&self) -> &str {
+        &self.digest
     }
 }
-fn invalid() -> AppError {
+
+/// RAII wrapper around a read-only `hdiutil attach` mount point.
+/// Detaches automatically on Drop so test or runtime failures leave no orphan DMGs.
+pub struct MountedDmg {
+    _dir: tempfile::TempDir,
+    mount_point: PathBuf,
+}
+
+impl MountedDmg {
+    pub fn attach(dmg: &Path, deadline: Instant) -> Result<Self> {
+        crate::core::deadline::check(deadline)?;
+        let canonical = dmg.canonicalize().map_err(|_| invalid())?;
+        if !canonical.is_file() {
+            return Err(invalid());
+        }
+        let dir = tempfile::Builder::new()
+            .prefix("qq-cli-dmg-")
+            .tempdir()
+            .map_err(|_| AppError::storage())?;
+        let mount_point = dir
+            .path()
+            .canonicalize()
+            .unwrap_or_else(|_| dir.path().to_owned());
+        let output = Command::new("/usr/bin/hdiutil")
+            .args([
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-noverify",
+                "-noautoopen",
+                "-mountpoint",
+            ])
+            .arg(&mount_point)
+            .arg(&canonical)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|_| mount_failed())?;
+        if !output.status.success() {
+            return Err(mount_failed());
+        }
+        crate::core::deadline::check(deadline)?;
+        Ok(Self {
+            _dir: dir,
+            mount_point,
+        })
+    }
+
+    pub fn mount_point(&self) -> &Path {
+        &self.mount_point
+    }
+}
+
+impl Drop for MountedDmg {
+    fn drop(&mut self) {
+        let detached = Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-quiet"])
+            .arg(&self.mount_point)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !detached {
+            let _ = Command::new("/usr/bin/hdiutil")
+                .args(["detach", "-force", "-quiet"])
+                .arg(&self.mount_point)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
+pub(super) fn invalid() -> AppError {
     AppError::new(
         "QQ_IMAGE_INVALID",
-        "QQ disk image bytes, metadata or original file identity do not match the fixed source.",
+        "QQ disk image bytes or checksum do not match the expected release.",
         4,
     )
 }
+
+fn mount_failed() -> AppError {
+    AppError::new(
+        "QQ_IMAGE_MOUNT_FAILED",
+        "Failed to attach the QQ disk image with hdiutil.",
+        4,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+
     fn deadline() -> Instant {
         Instant::now() + Duration::from_secs(5)
     }
+
     #[test]
-    fn pinned_bytes_and_original_path_are_both_required() {
-        for change in 0..3 {
-            let temp = tempfile::tempdir().unwrap();
-            let path = temp.path().canonicalize().unwrap().join("source.dmg");
-            std::fs::write(&path, b"synthetic disk image").unwrap();
-            let digest = format!("{:x}", Sha256::digest(b"synthetic disk image"));
-            let image = Image::inspect_expected(
+    fn image_verification_checks_size_and_sha256() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("source.dmg");
+        std::fs::write(&path, b"synthetic disk image").unwrap();
+        let digest = format!("{:x}", Sha256::digest(b"synthetic disk image"));
+        let image = Image::inspect_expected(
+            &path,
+            b"synthetic disk image".len() as u64,
+            &digest,
+            deadline(),
+        )
+        .unwrap();
+        assert_eq!(image.size(), b"synthetic disk image".len() as u64);
+        assert_eq!(image.digest(), digest);
+        std::fs::write(&path, b"changed disk image!!").unwrap();
+        assert!(
+            Image::inspect_expected(
                 &path,
                 b"synthetic disk image".len() as u64,
                 &digest,
                 deadline(),
             )
-            .unwrap();
-            image.revalidate(deadline()).unwrap();
-            match change {
-                0 => std::fs::write(&path, b"changed disk image!!").unwrap(),
-                1 => {
-                    std::fs::rename(&path, path.with_extension("old")).unwrap();
-                    std::fs::write(&path, b"synthetic disk image").unwrap();
-                }
-                _ => {
-                    std::fs::rename(&path, path.with_extension("old")).unwrap();
-                    std::os::unix::fs::symlink(path.with_extension("old"), &path).unwrap();
-                }
-            }
-            assert!(image.revalidate(deadline()).is_err());
-        }
-    }
-    #[test]
-    fn wrong_digest_size_and_expiry_reject_without_mounting() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().canonicalize().unwrap().join("source.dmg");
-        std::fs::write(&path, b"data").unwrap();
-        assert!(Image::inspect_expected(&path, 4, &"0".repeat(64), deadline()).is_err());
-        assert!(Image::inspect_expected(&path, 5, &"0".repeat(64), deadline()).is_err());
-        assert!(Image::inspect(&path, Instant::now()).is_err());
-        assert!(Image::inspect(&path, deadline()).is_err());
+            .is_err()
+        );
     }
 }

@@ -137,10 +137,6 @@ impl Prepared {
         values
     }
 
-    pub(crate) fn framework_root(&self) -> &Path {
-        &self.framework
-    }
-
     pub fn executable(&self) -> PathBuf {
         self.root.join("QQ.app/Contents/MacOS/QQ")
     }

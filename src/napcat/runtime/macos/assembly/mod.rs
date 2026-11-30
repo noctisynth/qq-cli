@@ -57,7 +57,6 @@ impl<'a> Plan<'a> {
         }
         lifecycle.verify()?;
         installation::verify(store, &installation, references, deadline)?;
-        source.revalidate(deadline)?;
         let root =
             store_root
                 .join("runtimes")
@@ -140,10 +139,8 @@ impl<'a> Plan<'a> {
                         guard()?;
                         self.layout.verify(deadline)
                     };
-                    let roles = self.source.signing_roles()?;
-                    let copy = Assembly {
-                        source: self.source.inventory(),
-                        roles: &roles,
+                    let artifact = Assembly {
+                        source_root: self.source.root(),
                         prepared: &self.prepared,
                         adapter: &self.adapter,
                         package: &self.package,
@@ -151,7 +148,7 @@ impl<'a> Plan<'a> {
                     .execute(root, deadline, checked_guard)?;
                     self.revalidate(store, references, deadline)?;
                     guard()?;
-                    Ok(copy)
+                    Ok(artifact)
                 })();
                 if let Err(error) = &result {
                     failure = Some(error.clone());
@@ -203,7 +200,6 @@ impl<'a> Plan<'a> {
     ) -> Result<()> {
         self.check_scope(store, deadline)?;
         installation::verify(store, &self.installation, references, deadline)?;
-        self.source.revalidate(deadline)?;
         self.layout.verify(deadline)?;
         Prepared::inspect_with_profile(
             self.prepared.current_directory(),

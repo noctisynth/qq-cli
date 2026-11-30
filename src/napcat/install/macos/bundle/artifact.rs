@@ -1,80 +1,65 @@
-//! A persistent observation of a completed live-copy signing transaction.
-use super::*;
+//! Lightweight verification record for a deployed macOS QQ.app copy.
+use crate::core::error::{AppError, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+use std::time::Instant;
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+const EXECUTABLE: &str = "Contents/MacOS/QQ";
+const PACKAGE: &str = "Contents/Resources/app/package.json";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(crate) struct Artifact {
-    fingerprint: String,
-    device: u64,
-    inode: u64,
-    parent_device: u64,
-    parent_inode: u64,
-    uid: u32,
+pub struct Artifact {
+    pub executable_sha256: String,
+    pub package_sha256: String,
 }
-impl Inventory {
-    pub(crate) fn finish_deployment(
-        self,
-        expected: &Path,
-        deadline: Instant,
-        guard: &impl Fn() -> Result<()>,
-    ) -> Result<Artifact> {
-        if !self.signed || self.root != expected {
+
+impl Artifact {
+    pub fn capture(root: &Path, deadline: Instant) -> Result<Self> {
+        crate::core::deadline::check(deadline)?;
+        if !root.is_dir() {
             return Err(invalid());
         }
-        let owner = self.owner.as_ref().ok_or_else(invalid)?;
-        guard()?;
-        owner.verify()?;
-        self.revalidate(deadline)?;
-        guard()?;
-        owner.verify()?;
-        let root = &self.stamps[Path::new("")];
-        let parent = owner.file.metadata().map_err(|_| invalid())?;
-        Ok(Artifact {
-            fingerprint: self.fingerprint.clone(),
-            device: root.device,
-            inode: root.inode,
-            parent_device: parent.dev(),
-            parent_inode: parent.ino(),
-            uid: root.uid,
+        let executable_sha256 = hash_file(&root.join(EXECUTABLE), deadline)?;
+        let package_sha256 = hash_file(&root.join(PACKAGE), deadline)?;
+        Ok(Self {
+            executable_sha256,
+            package_sha256,
         })
     }
+
+    pub fn verify(&self, root: &Path, deadline: Instant) -> Result<()> {
+        let current = Self::capture(root, deadline)?;
+        if current != *self {
+            return Err(invalid());
+        }
+        Ok(())
+    }
 }
-impl Artifact {
-    /// Never restores live-copy mutation authority. The authenticated journal
-    /// supplies this record; the caller derives the fixed instance path.
-    pub(crate) fn verify(&self, root: &Path, deadline: Instant) -> Result<()> {
-        self.inspect(root, deadline).map(|_| ())
+
+pub(super) fn hash_file(path: &Path, deadline: Instant) -> Result<String> {
+    crate::core::deadline::check(deadline)?;
+    let mut file = File::open(path).map_err(|_| invalid())?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0u8; 65536];
+    loop {
+        crate::core::deadline::check(deadline)?;
+        let n = file.read(&mut buffer).map_err(|_| invalid())?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
     }
-    pub(crate) fn inspect(&self, root: &Path, deadline: Instant) -> Result<Inventory> {
-        let parent_path = root.parent().ok_or_else(invalid)?;
-        reject_links(parent_path)?;
-        let parent = open(parent_path, None, true, false)?;
-        let meta = parent.metadata().map_err(|_| invalid())?;
-        if meta.dev() != self.parent_device
-            || meta.ino() != self.parent_inode
-            || meta.uid() != self.uid
-            || meta.uid() != rustix::process::geteuid().as_raw()
-            || meta.mode() & 0o077 != 0
-        {
-            return Err(invalid());
-        }
-        crate::native::macos_acl::require_absent(parent.as_fd())?;
-        let inventory = Inventory::inspect(root, deadline)?;
-        let stamp = &inventory.stamps[Path::new("")];
-        if stamp.device != self.device
-            || stamp.inode != self.inode
-            || stamp.uid != self.uid
-            || inventory.fingerprint != self.fingerprint
-            || inventory.stamps.values().any(|stamp| stamp.uid != self.uid)
-        {
-            return Err(invalid());
-        }
-        let current = std::fs::symlink_metadata(parent_path).map_err(|_| invalid())?;
-        if Stamp::from(&current) != Stamp::from(&meta) {
-            return Err(invalid());
-        }
-        inventory.verify_stamps(deadline)?;
-        Ok(inventory)
-    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn invalid() -> AppError {
+    AppError::new(
+        "MACOS_BUNDLE_CHANGED",
+        "Dedicated macOS application bundle is missing or modified.",
+        3,
+    )
 }

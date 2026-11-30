@@ -1,4 +1,4 @@
-//! Declaration emitted only by the fixed sandbox launcher; not PID ownership.
+//! Declaration binding a launched run to its dedicated QQ.app bundle and profile.
 use super::conflict;
 use crate::core::error::Result;
 use serde::{Deserialize, Serialize};

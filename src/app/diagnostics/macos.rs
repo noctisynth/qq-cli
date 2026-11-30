@@ -45,14 +45,16 @@ pub(super) fn inspect(
             evidence: vec![],
         }
     };
+    let (qq_version, qq_build) = local_qq_metadata()
+        .unwrap_or_else(|| (source::QQ_VERSION.to_owned(), source::QQ_BUILD.to_owned()));
     let can_start = available && compatibility.state != Verdict::Unsupported;
     crate::core::deadline::check(deadline)?;
     Ok(PlatformReport {
         checks: vec![
             Check::Detail(Detail::ManagedQq {
                 state,
-                qq_version: source::QQ_VERSION.into(),
-                qq_build: source::QQ_BUILD.into(),
+                qq_version,
+                qq_build,
                 source_sha256: source::DMG_SHA256.into(),
                 code: code.into(),
             }),
@@ -62,6 +64,20 @@ pub(super) fn inspect(
         ],
         can_start,
     })
+}
+
+fn local_qq_metadata() -> Option<(String, String)> {
+    let app = std::env::var_os("QQ_CLI_QQ_APP")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(source::SYSTEM_QQ_APP));
+    let bytes = std::fs::read(app.join("Contents/Resources/app/package.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let version = value.get("version")?.as_str()?.to_owned();
+    let build = value.get("buildVersion")?.as_str()?.to_owned();
+    if version.is_empty() || build.is_empty() {
+        return None;
+    }
+    Some((version, build))
 }
 
 fn assess(store: &Store, version: &str) -> Result<Compatibility> {

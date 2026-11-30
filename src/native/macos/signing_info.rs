@@ -2,11 +2,9 @@
 use crate::core::error::{AppError, Result};
 use core_foundation::base::{CFType, TCFType};
 use core_foundation::boolean::CFBoolean;
-use core_foundation::data::CFData;
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
-use core_foundation::url::CFURL;
 use security_framework::os::macos::code_signing::SecStaticCode;
 
 unsafe extern "C" {
@@ -18,8 +16,6 @@ unsafe extern "C" {
     static kSecCodeInfoFlags: CFStringRef;
     static kSecCodeInfoEntitlementsDict: CFStringRef;
     static kSecCodeInfoEntitlements: CFStringRef;
-    static kSecCodeInfoMainExecutable: CFStringRef;
-    static kSecCodeInfoPList: CFStringRef;
 }
 
 fn information(code: &SecStaticCode, flags: u32) -> Result<CFDictionary<CFString, CFType>> {
@@ -40,53 +36,6 @@ fn dictionary(value: &CFType) -> Result<CFDictionary<CFString, CFType>> {
     // SAFETY: runtime dictionary type checked; SDK values are CF objects.
     // Only our own CFString keys are used for lookup, never unchecked keys.
     Ok(unsafe { CFDictionary::wrap_under_get_rule(raw.as_concrete_TypeRef()) })
-}
-
-/// Metadata as understood by codesign, even before an edited bundle is signed.
-/// Does not validate provenance, entitlements, or authorize modifying the path.
-pub(crate) fn bundle(
-    code: &SecStaticCode,
-    metadata: &[u8],
-) -> Result<(std::path::PathBuf, String, String)> {
-    if metadata.len() > 1024 * 1024 {
-        return Err(invalid());
-    }
-    let info = information(code, 0)?;
-    // SAFETY: immutable process-lifetime SDK constants, retained by wrappers.
-    let executable_key = unsafe { CFString::wrap_under_get_rule(kSecCodeInfoMainExecutable) };
-    let plist_key = unsafe { CFString::wrap_under_get_rule(kSecCodeInfoPList) };
-    let executable = info
-        .find(&executable_key)
-        .and_then(|v| v.downcast::<CFURL>())
-        .and_then(|v| v.to_path())
-        .ok_or_else(invalid)?;
-    let (raw, _) = core_foundation::propertylist::create_with_data(
-        CFData::from_buffer(metadata),
-        core_foundation::propertylist::kCFPropertyListImmutable,
-    )
-    .map_err(|_| invalid())?;
-    // SAFETY: successful CF property-list parser returns a retained CF object;
-    // release follows the Create rule, and dictionary type is checked below.
-    let parsed = unsafe { CFType::wrap_under_create_rule(raw) };
-    let identity = plist_identity(&parsed)?;
-    if let Some(secured) = info.find(&plist_key)
-        && plist_identity(&secured)? != identity
-    {
-        return Err(invalid());
-    }
-    Ok((executable, identity.0, identity.1))
-}
-
-fn plist_identity(value: &CFType) -> Result<(String, String)> {
-    let plist = dictionary(value)?;
-    let value = |key| {
-        plist
-            .find(CFString::new(key))
-            .and_then(|v| v.downcast::<CFString>())
-            .map(|v| v.to_string())
-            .ok_or_else(invalid)
-    };
-    Ok((value("CFBundleIdentifier")?, value("CFBundleExecutable")?))
 }
 
 /// Exact native-architecture policy. Validity and tree identity are separate.

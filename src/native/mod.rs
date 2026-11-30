@@ -33,27 +33,3 @@ pub mod macos_signature;
 #[path = "macos/signing_info.rs"]
 #[allow(unsafe_code)] // Read-only CF signing dictionary, checked types and retained ownership.
 pub(crate) mod macos_signing_info;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/acl.rs"]
-#[allow(unsafe_code)] // SDK ACL snapshot/removal on a held, ownership-checked descriptor.
-pub(crate) mod macos_acl;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/xattr.rs"]
-#[allow(unsafe_code)] // Descriptor-only reads with compression metadata exposed.
-pub(crate) mod macos_xattr;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/copy.rs"]
-#[allow(unsafe_code)] // Held-descriptor copy and synchronous deadline callback only.
-pub(crate) mod macos_copy;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/copy/worker.rs"]
-pub mod macos_copy_worker;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/disk.rs"]
-#[allow(unsafe_code)] // Held character-device identity and one SDK eject ioctl only.
-pub(crate) mod macos_disk;

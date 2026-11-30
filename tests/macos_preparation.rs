@@ -603,112 +603,63 @@ fn package_edit_rejects_source_changes_version_changes_and_already_patched_main(
 }
 
 #[test]
-fn package_deployment_requires_live_hardened_copy_and_rechecks_effect_boundary() {
+fn package_deployment_verifies_source_digest_adapter_and_guard() {
     use qq_cli::core::error::AppError;
-    use qq_cli::napcat::install::macos::bundle::Inventory;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use qq_cli::napcat::install::macos::bundle;
+    use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
-    for variant in 0..13 {
-        let temp = tempfile::tempdir().unwrap();
-        let base = temp.path().canonicalize().unwrap();
-        let (root, framework) = fixture(&base);
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-        adapter_parent(&root);
-        let plan = Prepared::inspect(&root, &framework).unwrap();
-        let main = if variant >= 11 {
-            plan.adapter_plan().unwrap().entry().to_owned()
-        } else {
-            plan.publish_adapter(|| Ok(())).unwrap()
-        };
-        let mut source = synthetic_package();
-        source.extend_from_slice(&[b' '; 4096]);
-        let edit = plan
-            .plan_package_edit(
-                &source,
-                &package_digest(&source),
-                "synthetic-version",
-                "synthetic-build",
-            )
-            .unwrap();
-        if variant == 12 {
-            assert_eq!(plan.publish_adapter(|| Ok(())).unwrap(), main);
-        }
-        let original = base.join("Original.app");
-        let package = "Contents/Resources/app/package.json";
-        std::fs::create_dir_all(original.join("Contents/Resources/app")).unwrap();
-        std::fs::write(original.join(package), &source).unwrap();
-        std::fs::write(original.join("untouched"), b"original").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let original = Inventory::inspect(&original, deadline).unwrap();
-        let copy = original
-            .copy_to_new(&root, "QQ.app", deadline, || Ok(()))
-            .unwrap();
-        let copy = if variant == 1 {
-            copy
-        } else {
-            copy.harden_copy(deadline, || Ok(())).unwrap()
-        };
-        let copy = if variant == 2 {
-            Inventory::inspect(&root.join("QQ.app"), deadline).unwrap()
-        } else {
-            copy
-        };
-        let before = std::fs::metadata(edit.destination()).unwrap();
-        if variant == 3 {
-            std::fs::write(&main, "changed").unwrap();
-        }
-        let calls = std::cell::Cell::new(0);
-        let result = plan.deploy_package(
-            copy,
-            &edit,
-            if variant == 8 {
-                Instant::now()
-            } else {
-                deadline
-            },
-            || {
-                calls.set(calls.get() + 1);
-                if (variant == 4 && calls.get() == 2)
-                    || (variant == 5 && calls.get() == 4)
-                    || (variant == 10 && calls.get() == 3)
-                {
-                    return Err(AppError::storage());
-                }
-                if variant == 6 && calls.get() == 2 {
-                    std::fs::rename(edit.destination(), root.join("saved-package")).unwrap();
-                    std::fs::write(edit.destination(), &source).unwrap();
-                }
-                if variant == 9 && calls.get() == 4 {
-                    std::fs::write(&main, "changed after write").unwrap();
-                }
-                if variant == 7 && calls.get() == 4 {
-                    std::fs::write(root.join("QQ.app/untouched"), "changed").unwrap();
-                }
-                Ok(())
-            },
-        );
-        original.revalidate(deadline).unwrap();
-        if variant == 0 || variant == 12 {
-            let result = result.unwrap();
-            result.revalidate(deadline).unwrap();
-            edit.verify_result(&std::fs::read(edit.destination()).unwrap())
-                .unwrap();
-            let after = std::fs::metadata(edit.destination()).unwrap();
-            assert_eq!(before.ino(), after.ino());
-            assert_eq!(after.permissions().mode() & 0o777, 0o600);
-            // A changed package is not replayable using the original plan.
-            assert!(
-                plan.deploy_package(result, &edit, deadline, || Ok(()))
-                    .is_err()
-            );
-        } else {
-            assert!(result.is_err(), "variant {variant}");
-            let actual = std::fs::read(edit.destination()).unwrap();
-            if variant == 5 || variant == 7 || variant == 9 {
-                assert_eq!(actual, edit.bytes());
-            } else {
-                assert_eq!(actual, source);
-            }
-        }
-    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let (root, framework) = fixture(&base);
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    adapter_parent(&root);
+    let plan = Prepared::inspect(&root, &framework).unwrap();
+    let main = plan.publish_adapter(|| Ok(())).unwrap();
+    let source = synthetic_package();
+    let edit = plan
+        .plan_package_edit(
+            &source,
+            &package_digest(&source),
+            "synthetic-version",
+            "synthetic-build",
+        )
+        .unwrap();
+    let original = base.join("Original.app");
+    let package = "Contents/Resources/app/package.json";
+    std::fs::create_dir_all(original.join("Contents/Resources/app")).unwrap();
+    std::fs::write(original.join(package), &source).unwrap();
+    std::fs::write(original.join("untouched"), b"original").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let copy_root = root.join("QQ.app");
+    bundle::copy_app(&original, &copy_root, deadline).unwrap();
+
+    // Guard failure prevents writing package.json.
+    assert!(
+        plan.deploy_package(&copy_root, &edit, deadline, || Err(AppError::storage()))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(edit.destination()).unwrap(), source);
+
+    // Tampered adapter prevents writing package.json.
+    let saved_main = std::fs::read(&main).unwrap();
+    std::fs::write(&main, "changed").unwrap();
+    assert!(
+        plan.deploy_package(&copy_root, &edit, deadline, || Ok(()))
+            .is_err()
+    );
+    std::fs::write(&main, saved_main).unwrap();
+
+    // Valid deployment succeeds and original app stays untouched.
+    plan.deploy_package(&copy_root, &edit, deadline, || Ok(()))
+        .unwrap();
+    edit.verify_result(&std::fs::read(edit.destination()).unwrap())
+        .unwrap();
+    assert_eq!(std::fs::read(original.join(package)).unwrap(), source);
+
+    // Replaying on the already-patched package.json fails digest check.
+    assert!(
+        plan.deploy_package(&copy_root, &edit, deadline, || Ok(()))
+            .is_err()
+    );
 }

@@ -11,7 +11,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{Read, Write},
-    os::{fd::AsFd, macos::fs::MetadataExt as _, unix::fs::MetadataExt},
+    os::{macos::fs::MetadataExt as _, unix::fs::MetadataExt},
     time::Instant,
 };
 
@@ -53,7 +53,6 @@ fn identity(file: &File, directory: bool) -> Result<Identity> {
     {
         return Err(invalid());
     }
-    crate::native::macos_acl::require_absent(file.as_fd())?;
     Ok(Identity {
         device: meta.dev(),
         inode: meta.ino(),

@@ -1,7 +1,7 @@
 //! Read-only target and source verification before any maintenance/stop intent.
 use super::*;
 use crate::napcat::{
-    install::{installation, macos::source::image::acquire},
+    install::{installation, macos::source::Source},
     runtime::macos::release,
 };
 
@@ -23,7 +23,7 @@ pub(super) fn verify(
     if original.id == target.id {
         return Ok(());
     }
-    acquire::acquire(context.store, None, deadline)?;
+    Source::preflight_available(context.store, deadline)?;
     if matches!(current.state.as_str(), "ready" | "login_required") {
         start::observe(context, current, original, deadline)?;
     }

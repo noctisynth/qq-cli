@@ -36,32 +36,29 @@ impl Prepared {
             .ok_or_else(invalid)
     }
 
-    /// A failure consumes the copy capability and retains any partial edit.
-    /// Success still requires signing and launch validation.
+    /// Patch `Contents/Resources/app/package.json` inside the dedicated QQ.app copy.
     pub fn deploy_package(
         &self,
-        copy: crate::napcat::install::macos::bundle::Inventory,
+        app_root: &Path,
         edit: &PackageEdit,
         deadline: std::time::Instant,
         guard: impl Fn() -> Result<()>,
-    ) -> Result<crate::napcat::install::macos::bundle::Inventory> {
-        copy.deploy_package(
-            edit.destination(),
+    ) -> Result<()> {
+        guard()?;
+        if self.verify_adapter()? != edit.entry
+            || edit.destination
+                != self
+                    .current_directory()
+                    .join("QQ.app/Contents/Resources/app/package.json")
+            || app_root != self.current_directory().join("QQ.app")
+        {
+            return Err(invalid());
+        }
+        crate::napcat::install::macos::bundle::write_package_json(
+            app_root,
             edit.source_digest(),
             edit.bytes(),
             deadline,
-            || {
-                guard()?;
-                if self.verify_adapter()? != edit.entry
-                    || edit.destination
-                        != self
-                            .current_directory()
-                            .join("QQ.app/Contents/Resources/app/package.json")
-                {
-                    return Err(invalid());
-                }
-                Ok(())
-            },
         )
     }
 

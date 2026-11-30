@@ -3,7 +3,7 @@ use rustix::fs::{Mode, OFlags};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
-    os::{fd::AsFd, macos::fs::MetadataExt as _, unix::fs::MetadataExt},
+    os::{macos::fs::MetadataExt as _, unix::fs::MetadataExt},
 };
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +32,6 @@ fn node(file: &File) -> Result<Node> {
     {
         return Err(invalid());
     }
-    crate::native::macos_acl::require_absent(file.as_fd())?;
     Ok(Node {
         device: meta.dev(),
         inode: meta.ino(),

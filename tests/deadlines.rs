@@ -78,7 +78,7 @@ fn command_budgets_cover_every_public_timeout_flag() {
     assert_eq!(
         restart.command.timeout_seconds(),
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            900
+            120
         } else {
             30
         }
@@ -88,7 +88,7 @@ fn command_budgets_cover_every_public_timeout_flag() {
     assert_eq!(
         update.command.timeout_seconds(),
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            900
+            120
         } else {
             30
         }
