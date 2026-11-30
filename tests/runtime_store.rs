@@ -819,7 +819,7 @@ fn main() {
                 qq_cli::napcat::runtime::default_start::select(
                     &store,
                     &refs,
-                    release.version,
+                    &release.version,
                     until(),
                 )
                 .unwrap()
