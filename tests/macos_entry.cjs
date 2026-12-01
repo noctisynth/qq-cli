@@ -22,8 +22,8 @@ function fixture(t) {
     fs.mkdirSync(path.dirname(file), {recursive:true}); fs.writeFileSync(file, 'synthetic inert file');
   }
   const paths = new Map(); const events = []; const failures = []; const deferred = [];
-  fs.mkdirSync(path.join(root,'config'));
-  fs.writeFileSync(path.join(root,'config/onebot11.json'), '{}');
+  fs.mkdirSync(path.join(root,'napcat-data','config'), {recursive:true});
+  fs.writeFileSync(path.join(root,'napcat-data','config','onebot11.json'), '{}');
   const entryPath = path.join(root, 'adapter', 'synthetic', 'main.cjs');
   const packageMain = path.relative(path.join(resources, 'app'), entryPath);
   let launcher;

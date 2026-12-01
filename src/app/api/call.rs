@@ -941,7 +941,9 @@ fn status<'a>(action: &str, raw: &'a Value) -> Result<(&'a str, i64)> {
                 | "ArkSharePeer"
                 | "send_ark_share"
         )
-        && let Some(result) = raw.get("data").and_then(|value| value.get("result"))
+        && let Some(result) = raw
+            .get("data")
+            .and_then(|value| value.get("result").or_else(|| value.get("errCode")))
     {
         code = result
             .as_i64()

@@ -193,7 +193,12 @@ pub(super) fn execute<B: Backend>(
             })
         }
         ContactCommand::Card { user_id, .. } => {
-            if required::<i64>(&value, "result")? != 0 {
+            let status_code = value
+                .get("result")
+                .or_else(|| value.get("errCode"))
+                .and_then(Value::as_i64)
+                .ok_or_else(AppError::protocol)?;
+            if status_code != 0 {
                 return Err(AppError::new(
                     "BACKEND_REJECTED",
                     "Backend rejected contact card generation.",

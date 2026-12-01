@@ -86,7 +86,7 @@ function start(config, host) {
       })).then(() => {
         if (failed) return;
         const extension = load(path.join(path.dirname(entryPath), 'friend_requests.cjs'));
-        const settings = JSON.parse(fs.readFileSync(path.join(config.instanceRoot, 'config', 'onebot11.json'), 'utf8'));
+        const settings = JSON.parse(fs.readFileSync(path.join(config.instanceRoot, 'napcat-data', 'config', 'onebot11.json'), 'utf8'));
         extension.install(session, settings);
       }).catch(fail);
     } catch (error) {

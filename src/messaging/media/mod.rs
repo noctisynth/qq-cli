@@ -218,47 +218,54 @@ fn download_with_format<B: Backend>(
             if locator.size.is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
                 return Err(bytes_error());
             }
-            let (content, scope) = session.read_in_scope(
+            match session.read_in_scope(
                 Some(&locator.message.conversation),
                 Some(&locator.message.scope),
                 deadline,
                 |_| images.open(url, identity, deadline),
-            )?;
-            if locator
-                .size
-                .zip(content.size)
-                .is_some_and(|(old, new)| old != new)
-            {
-                return Err(changed());
-            }
-            let transfer = publish(
-                content.reader,
-                output,
-                locator.size.or(content.size),
-                deadline,
-                || {
-                    let observed = session.verify(deadline)?;
-                    if observed.account != scope.account {
-                        return Err(AppError::new(
-                            "ACCOUNT_CHANGED",
-                            "Media identity changed before output publication.",
-                            4,
-                        ));
+            ) {
+                Ok((content, scope)) => {
+                    if locator
+                        .size
+                        .zip(content.size)
+                        .is_some_and(|(old, new)| old != new)
+                    {
+                        return Err(changed());
                     }
-                    Ok(())
-                },
-            )?;
-            return Ok(crate::core::output::Envelope::typed(
-                crate::core::contracts::write::Download {
-                    media_ref: token.into(),
-                    kind: crate::core::contracts::write::DownloadKind::Image,
-                    size_bytes: transfer.size_bytes,
-                    sha256: transfer.sha256,
-                },
-            )
-            .scoped(scope));
-        }
-        if !locator.opaque_id {
+                    let transfer = publish(
+                        content.reader,
+                        output,
+                        locator.size.or(content.size),
+                        deadline,
+                        || {
+                            let observed = session.verify(deadline)?;
+                            if observed.account != scope.account {
+                                return Err(AppError::new(
+                                    "ACCOUNT_CHANGED",
+                                    "Media identity changed before output publication.",
+                                    4,
+                                ));
+                            }
+                            Ok(())
+                        },
+                    )?;
+                    return Ok(crate::core::output::Envelope::typed(
+                        crate::core::contracts::write::Download {
+                            media_ref: token.into(),
+                            kind: crate::core::contracts::write::DownloadKind::Image,
+                            size_bytes: transfer.size_bytes,
+                            sha256: transfer.sha256,
+                        },
+                    )
+                    .scoped(scope));
+                }
+                Err(error) if error.code == "MEDIA_TRANSPORT" => {
+                    // Direct CDN TLS/transport failed; source identity is already verified,
+                    // so fall back to NapCat's get_image base64 payload.
+                }
+                Err(error) => return Err(error),
+            }
+        } else if !locator.opaque_id {
             return Err(AppError::new(
                 "MEDIA_BINDING_UNVERIFIED",
                 "Backend provided only a filename alias; exact media source binding is not established.",
