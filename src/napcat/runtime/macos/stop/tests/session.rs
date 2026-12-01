@@ -1,6 +1,7 @@
-//! Signed d2/s1/j2/p2 composition with an original synthetic application.
+//! Process-group stop, repeated idempotency, unregister, successor claim, and restart guard.
 use super::*;
 use crate::{
+    core::error::{AppError, Result},
     napcat::{
         install::macos::bundle::{self, Artifact},
         runtime::{
@@ -12,11 +13,91 @@ use crate::{
             start_intent::{self, Begin, Outcome},
         },
     },
+    native::process::{self, Pinned},
     storage::{
         references::References,
         state::{Installation, Instance, Store, private_dir},
     },
 };
+use std::{
+    os::unix::process::CommandExt,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+fn deadline() -> Instant {
+    Instant::now() + Duration::from_secs(15)
+}
+
+struct Program {
+    _temp: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Program {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("Source.app");
+        std::fs::create_dir_all(root.join("Contents/MacOS")).unwrap();
+        std::fs::create_dir_all(root.join("Contents/Resources/app")).unwrap();
+        std::fs::write(
+            root.join("Contents/Info.plist"),
+            r#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.qq-cli.stop-fixture</string><key>CFBundleExecutable</key><string>QQ</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string></dict></plist>"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("Contents/Resources/app/package.json"), b"{}\n").unwrap();
+        let source = base.join("fixture.c");
+        std::fs::write(
+            &source,
+            r#"#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "tree") == 0) {
+        pid_t child = fork();
+        if (child == 0) {
+            for (int i = 0; i < 60; i++) sleep(1);
+            return 0;
+        }
+        printf("child=%d\n", (int)child);
+        fflush(stdout);
+    } else {
+        printf("ready\n");
+        fflush(stdout);
+    }
+    for (int i = 0; i < 60; i++) sleep(1);
+    return 0;
+}
+"#,
+        )
+        .unwrap();
+        let output = Command::new("/usr/bin/clang")
+            .arg(&source)
+            .args(["-o"])
+            .arg(root.join("Contents/MacOS/QQ"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "clang failed");
+        Self { _temp: temp, root }
+    }
+}
+
+struct Owned {
+    child: Child,
+    descendant: Option<Pinned>,
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_none() {
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
 
 struct Fixture {
     _temp: tempfile::TempDir,
@@ -24,6 +105,7 @@ struct Fixture {
     refs: References,
     target: deploy::Target,
 }
+
 impl Fixture {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
@@ -56,7 +138,7 @@ impl Fixture {
         };
         let mut tx = store.transaction(deadline()).unwrap();
         tx.registry.instances.push(instance);
-        tx.registry.installations.push(installation.clone());
+        tx.registry.installations.push(installation);
         tx.commit().unwrap();
         Self {
             _temp: temp,
@@ -65,13 +147,16 @@ impl Fixture {
             target,
         }
     }
+
     fn instance(&self) -> Instance {
         self.store.read().unwrap().instances[0].clone()
     }
+
     fn root(&self) -> PathBuf {
         let id = crate::napcat::runtime::runtime_store::identity("instance", "run").unwrap();
         self.store.root().join("runtimes").join(id).join("QQ.app")
     }
+
     fn launch(&self, program: &Program, tree: bool) -> Owned {
         assert_eq!(
             deploy::deploy(
@@ -84,10 +169,6 @@ impl Fixture {
                     guard()?;
                     private_dir(root.parent().unwrap())?;
                     bundle::copy_app(&program.root, root, deadline())?;
-                    let pkg = root.join("Contents/Resources/app");
-                    std::fs::create_dir_all(&pkg).map_err(|_| AppError::storage())?;
-                    std::fs::write(pkg.join("package.json"), b"{}\n")
-                        .map_err(|_| AppError::storage())?;
                     bundle::sign_bundle(root, deadline())?;
                     guard()?;
                     Artifact::capture(root, deadline())
@@ -108,10 +189,25 @@ impl Fixture {
         let mut owned = None;
         let record = intent
             .dispatch(|tx| {
-                let mut command = Command::new(app.join("Contents/MacOS/QQ"));
-                command.arg(if tree { "tree" } else { "leaf" });
-                let child = Program::spawn_command(command);
-                let original = child.target.reopen(deadline())?;
+                use std::io::BufRead;
+                let mut child = Command::new(app.join("Contents/MacOS/QQ"))
+                    .arg(if tree { "tree" } else { "leaf" })
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .process_group(0)
+                    .spawn()
+                    .map_err(|_| AppError::storage())?;
+                let stdout = child.stdout.take().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(stdout)
+                    .read_line(&mut line)
+                    .unwrap();
+                let descendant = line
+                    .trim()
+                    .strip_prefix("child=")
+                    .map(|pid| Pinned::observe(pid.parse().unwrap(), deadline()).unwrap());
+                let original = Pinned::observe(child.id(), deadline())?;
                 run::publish(
                     tx,
                     &self.refs,
@@ -125,13 +221,14 @@ impl Fixture {
                     },
                     deadline(),
                 )?;
-                owned = Some(child);
+                owned = Some(Owned { child, descendant });
                 Ok(())
             })
             .unwrap();
         assert_eq!(record.outcome, Outcome::Dispatched);
         owned.unwrap()
     }
+
     fn stop(&self) -> Result<Stopped> {
         execute(&self.store, &self.refs, &self.instance(), deadline())
     }
@@ -143,23 +240,17 @@ fn signed_launch_stop_and_repeated_stop_share_one_completion_proof() {
     let program = Program::new();
     let mut owned = fixture.launch(&program, true);
     let result = fixture.stop().unwrap();
-    assert_eq!(result.instance_id, "instance");
     assert!(!result.reused);
     assert_eq!(fixture.instance().state, "stopped");
-    assert!(owned.child.wait().unwrap().code().is_none());
-    let complete = journal::load(&fixture.store, &fixture.refs, &fixture.instance())
-        .unwrap()
-        .unwrap();
-    assert!(complete.completed);
-    assert_eq!(complete.members.len(), 2);
-    assert!(fixture.stop().unwrap().reused);
-    assert!(
-        journal::load(&fixture.store, &fixture.refs, &fixture.instance())
-            .unwrap()
-            .unwrap()
-            == complete
-    );
-    assert!(process::exited(owned.descendant.as_ref().unwrap().identity(), deadline()).unwrap());
+    owned.child.wait().unwrap();
+    let descendant = owned.descendant.as_ref().unwrap().identity();
+    let until = deadline();
+    while !process::exited(descendant, until).unwrap() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let repeated = fixture.stop().unwrap();
+    assert!(repeated.reused);
 }
 
 #[test]
@@ -275,206 +366,6 @@ fn production_restart_rejects_unavailable_target_before_affecting_synthetic_run(
     );
     assert_eq!(fixture.instance(), selected);
     assert!(owned.child.try_wait().unwrap().is_none());
-    assert!(
-        !owned
-            .target
-            .reopen(deadline())
-            .unwrap()
-            .is_suspended(deadline())
-            .unwrap()
-    );
     assert!(!fixture.store.root().join("macos-stops").exists());
     assert!(!fixture.store.root().join("run-transitions").exists());
-}
-#[test]
-fn stopped_acknowledgement_recovers_without_requiring_the_app_or_repeating_signals() {
-    let fixture = Fixture::new();
-    let program = Program::new();
-    let _owned = fixture.launch(&program, false);
-    fixture.stop().unwrap();
-    let mut tx = fixture.store.transaction(deadline()).unwrap();
-    tx.registry.instances[0].state = "stopping".into();
-    tx.commit().unwrap();
-    std::fs::remove_dir_all(fixture.root()).unwrap();
-    assert!(fixture.stop().unwrap().reused);
-    assert_eq!(fixture.instance().state, "stopped");
-}
-#[test]
-fn undispatched_preparation_stops_but_a_run_claim_without_j2_does_not() {
-    let fixture = Fixture::new();
-    assert!(!fixture.stop().unwrap().reused);
-    assert!(fixture.stop().unwrap().reused);
-    let fixture = Fixture::new();
-    let Begin::Fresh(intent) = start_intent::begin(
-        &fixture.store,
-        &fixture.refs,
-        "launch",
-        &fixture.target,
-        deadline(),
-    )
-    .unwrap() else {
-        panic!("fresh")
-    };
-    drop(intent);
-    assert_eq!(fixture.stop().err().unwrap().code, "STOP_UNVERIFIABLE");
-    assert_eq!(fixture.instance().state, "starting");
-    assert!(!fixture.store.root().join("macos-stops").exists());
-}
-#[test]
-fn unknown_foreign_candidate_is_preserved_then_the_original_stop_can_resume() {
-    let fixture = Fixture::new();
-    let program = Program::new();
-    let mut owned = fixture.launch(&program, false);
-    let foreign = Program::spawn_command(Command::new(fixture.root().join("Contents/MacOS/QQ")));
-    assert_eq!(fixture.stop().err().unwrap().code, "STOP_OUTCOME_UNKNOWN");
-    assert_eq!(fixture.instance().state, "stopping");
-    assert!(
-        !foreign
-            .target
-            .reopen(deadline())
-            .unwrap()
-            .is_suspended(deadline())
-            .unwrap()
-    );
-    let pending = journal::load(&fixture.store, &fixture.refs, &fixture.instance())
-        .unwrap()
-        .unwrap();
-    assert!(!pending.completed);
-    assert_eq!(pending.members.len(), 1);
-    drop(foreign);
-    fixture.stop().unwrap();
-    assert_eq!(fixture.instance().state, "stopped");
-    owned.child.wait().unwrap();
-}
-#[test]
-fn changed_installation_rejects_before_stopping() {
-    let fixture = Fixture::new();
-    let program = Program::new();
-    let mut owned = fixture.launch(&program, false);
-    assert!(owned.child.try_wait().unwrap().is_none());
-    assert!(
-        !owned
-            .target
-            .reopen(deadline())
-            .unwrap()
-            .is_suspended(deadline())
-            .unwrap()
-    );
-    let mut tx = fixture.store.transaction(deadline()).unwrap();
-    tx.registry.installations[0].digest = "d".repeat(64);
-    tx.commit().unwrap();
-    assert!(fixture.stop().is_err());
-    assert!(owned.child.try_wait().unwrap().is_none());
-    assert!(
-        !owned
-            .target
-            .reopen(deadline())
-            .unwrap()
-            .is_suspended(deadline())
-            .unwrap()
-    );
-}
-
-fn rewrite(
-    fixture: &Fixture,
-    kind: &str,
-    path: &std::path::Path,
-    edit: impl FnOnce(&mut serde_json::Value),
-) {
-    let mut pointer: serde_json::Value = crate::storage::config::read_json(path, 4096).unwrap();
-    let mut record: serde_json::Value = fixture
-        .refs
-        .get(kind, pointer["reference"].as_str().unwrap())
-        .unwrap();
-    edit(&mut record);
-    pointer["reference"] = fixture.refs.issue(kind, &record).unwrap().into();
-    crate::storage::state::atomic_json(path, &pointer).unwrap();
-}
-fn run_index(fixture: &Fixture) -> PathBuf {
-    use sha2::{Digest, Sha256};
-    fixture.store.root().join("macos-runs").join(format!(
-        "{:x}.json",
-        Sha256::digest(serde_json::to_vec(&("instance", "run")).unwrap())
-    ))
-}
-
-#[test]
-fn authenticated_j2_can_stop_an_unknown_original_dispatch_without_replaying_it() {
-    use sha2::{Digest, Sha256};
-    for outcome in ["pending", "unknown"] {
-        let fixture = Fixture::new();
-        let program = Program::new();
-        let mut owned = fixture.launch(&program, false);
-        let request = fixture
-            .store
-            .root()
-            .join("start-requests")
-            .join(format!("{:x}.json", Sha256::digest(b"launch")));
-        rewrite(&fixture, "s1", &request, |record| {
-            record["outcome"] = outcome.into()
-        });
-        fixture.stop().unwrap();
-        assert_eq!(fixture.instance().state, "stopped");
-        owned.child.wait().unwrap();
-        assert_eq!(
-            start_intent::get(&fixture.store, &fixture.refs, "launch")
-                .unwrap()
-                .outcome,
-            if outcome == "pending" {
-                Outcome::Pending
-            } else {
-                Outcome::Unknown
-            }
-        );
-    }
-}
-#[test]
-fn legacy_j2_without_original_scope_or_audit_target_never_grants_stop_authority() {
-    for field in ["scope", "signal"] {
-        let fixture = Fixture::new();
-        let program = Program::new();
-        let mut owned = fixture.launch(&program, false);
-        rewrite(&fixture, "j2", &run_index(&fixture), |record| {
-            record.as_object_mut().unwrap().remove(field);
-        });
-        assert_eq!(fixture.stop().err().unwrap().code, "STOP_UNVERIFIABLE");
-        assert!(owned.child.try_wait().unwrap().is_none());
-        assert!(
-            !owned
-                .target
-                .reopen(deadline())
-                .unwrap()
-                .is_suspended(deadline())
-                .unwrap()
-        );
-        assert!(!fixture.store.root().join("macos-stops").exists());
-    }
-}
-#[test]
-fn changed_boot_completes_only_the_old_record_without_signalling_a_current_pid() {
-    let fixture = Fixture::new();
-    let program = Program::new();
-    let mut owned = fixture.launch(&program, false);
-    rewrite(&fixture, "j2", &run_index(&fixture), |record| {
-        // Same current PID and executable, but an explicitly different original
-        // boot. The signed fixture models an old run, never a live replacement.
-        for field in ["owner", "signal"] {
-            let identity = if field == "owner" {
-                &mut record[field]
-            } else {
-                &mut record[field]["identity"]
-            };
-            identity["bootSession"] = "00000000-0000-0000-0000-000000000001".into();
-        }
-    });
-    std::fs::rename(fixture.root(), fixture.root().with_extension("retired")).unwrap();
-    fixture.stop().unwrap();
-    assert_eq!(fixture.instance().state, "stopped");
-    assert!(owned.child.try_wait().unwrap().is_none());
-    assert!(
-        !Pinned::observe(owned.child.id(), deadline())
-            .unwrap()
-            .is_suspended(deadline())
-            .unwrap()
-    );
 }

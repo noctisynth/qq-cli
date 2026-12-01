@@ -22,10 +22,10 @@
   - 支持从本机 `/Applications/QQ.app`（或 `QQ_CLI_QQ_APP`）与指定/官方 DMG 建立专用副本，以标准 `hdiutil attach/detach`（RAII 自动卸载）+ `cp -cR`/`ditto` 替换 4,700 行 `m2` 挂载、`disk.c` 与 `copy/worker.rs`，解除单一 `QQ 7.0.2-53644` 全树哈希与 43 角色硬编码死锁。
   - 改为按规则动态从内向外直接调用 `codesign`，移除 `bundle/mod.rs` 全树指纹审计与 `signing/supervisor.rs`、`signing/worker.rs`、`signature/worker.rs`、`acl.rs`、`xattr.rs`；将 macOS 启动超时预算回落至默认 120 秒 / 上限 600 秒。
   - 移除已废弃的 `sandbox-exec`、`sandbox/history`、全部剩余 `--internal-macos-*` 隐藏自工作进程与 `tests/probes/macos_assembly.rs`，`scripts/check-macos.sh` 恢复全量并行单测；保留 4 文件原创薄适配（`entry.cjs`/`bridge.cjs`/`main.cjs`/`friend_requests.cjs`）与 `profile-home`/`NAPCAT_WORKDIR` 多实例数据隔离。
-- [ ] **Phase 4：单栈 HTTP 传输与轻量进程管理**
-  - 统一为单栈 `reqwest`，移除 `transport/owned_wire.rs`、`transport/ownership.rs` 及 `Cargo.toml` 中的 `hyper`/`hyper-util`/`http-body-util`/`tokio` 依赖。
-  - 删除 `build.rs`、`cc` 及 4 个 macOS C 适配文件（`census.c`/`socket.c`/`terminate.c`/`disk.c`）；双平台进程管理简化为记录 PID + 启动时间与常规进程树终止（简化 `src/native/windows/job/` 与 `src/napcat/runtime/macos/stop/`）。
-  - 同步更新 `README.md`、`CONTRIBUTING.md` 与 `skills/`（产品文档改动按 [specs/release.md](specs/release.md) 建 changeset）。
+- [x] **Phase 4：单栈 HTTP 传输与轻量进程管理**
+  - 统一为单栈 `reqwest`（`LoopbackHttp`），移除 `transport/owned_wire.rs`、`transport/ownership.rs` 及 `Cargo.toml` 中的 `hyper`/`hyper-util`/`http-body-util`/`tokio` 依赖。
+  - 删除 `build.rs`、`cc` 及剩余 3 个 macOS C 适配文件（`census.c`/`socket.c`/`terminate.c`）；macOS 进程停止简化为校验 PID + 启动时间并通过专用进程组 `SIGTERM` → `SIGKILL` 终止（简化 `src/napcat/runtime/macos/stop/` 与 `src/native/macos/process.rs`）。
+  - 同步更新 `README.md`、`CONTRIBUTING.md`、`skills/qq-cli/references/runtime-macos.md` 与 `.agents/` 规范文档，并补充 Semifold changeset。
 
 ## 产品能力与真机验收
 

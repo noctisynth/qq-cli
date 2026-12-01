@@ -4,12 +4,6 @@ use std::time::Instant;
 mod identity;
 pub use identity::Identity;
 
-/// A bounded observation of an exact executable file, not process-tree ownership.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub use crate::native::macos_process::census::Executable;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub use crate::native::macos_process::census::ExecutableSet;
-
 /// Owns a native query handle or event subscription; dropping it never ends the process.
 pub struct Pinned {
     identity: Identity,
@@ -19,16 +13,6 @@ pub struct Pinned {
     handle: winsafe::guard::CloseHandleGuard<winsafe::HPROCESS>,
 }
 impl Pinned {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    pub fn is_direct_child_of(&self, parent: &Self, deadline: Instant) -> Result<bool> {
-        crate::native::macos_process::is_child(self, parent, deadline)
-    }
-    /// Observes SSTOP for the original macOS process, with identity checks on both sides.
-    /// This is a point-in-time observation, not an exclusive freeze or process-tree proof.
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    pub fn is_suspended(&self, deadline: Instant) -> Result<bool> {
-        self.watch.is_suspended(&self.identity, deadline)
-    }
     #[cfg(windows)]
     pub(crate) fn native_handle(&self) -> &winsafe::HPROCESS {
         &self.handle
@@ -118,6 +102,10 @@ impl Pinned {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub fn exited(identity: &Identity, deadline: Instant) -> Result<bool> {
     crate::native::macos_process::exited(identity, deadline)
+}
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn terminate_process_group(identity: &Identity, deadline: Instant) -> Result<()> {
+    crate::native::macos_process::terminate_process_group(identity, deadline)
 }
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub(crate) fn current_boot(identity: &Identity) -> Result<bool> {

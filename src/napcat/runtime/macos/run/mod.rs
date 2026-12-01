@@ -1,4 +1,4 @@
-//! Publish an original macOS dispatch and recover its authenticated service read-only.
+//! Publish an original macOS dispatch and recover its service record read-only.
 use crate::core::error::{AppError, Result};
 use crate::native::process::{Identity, Pinned};
 use crate::storage::{
@@ -11,7 +11,6 @@ mod journal;
 mod publication;
 mod scope;
 
-use crate::native::macos_terminate::Target as SignalTarget;
 use journal::authenticated;
 pub use journal::has_record;
 pub(super) use publication::publish;
@@ -44,8 +43,6 @@ struct Record {
     compatibility: Option<super::compatibility::Key>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scope: Option<Scope>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    signal: Option<SignalTarget>,
 }
 pub struct ServiceRun {
     owner: Pinned,
@@ -53,11 +50,10 @@ pub struct ServiceRun {
     target: crate::napcat::runtime::start_intent::Target,
     compatibility: Option<super::compatibility::Key>,
     scope: Option<Scope>,
-    audited: bool,
 }
 impl ServiceRun {
     pub(super) fn verifiable_inputs(&self) -> bool {
-        self.scope.is_some() && self.audited
+        self.scope.is_some()
     }
     pub(super) fn scope(&self) -> Option<&Scope> {
         self.scope.as_ref()
@@ -83,10 +79,7 @@ pub fn reopen_service(
     deadline: Instant,
 ) -> Result<ServiceRun> {
     let record = authenticated(tx, refs, instance, installation, deadline, true)?;
-    let owner = match &record.signal {
-        Some(signal) => signal.reopen(deadline)?,
-        None => Pinned::reopen(&record.owner, deadline)?,
-    };
+    let owner = Pinned::reopen(&record.owner, deadline)?;
     tx.verify_lock()?;
     crate::core::deadline::check(deadline)?;
     Ok(ServiceRun {
@@ -95,7 +88,6 @@ pub fn reopen_service(
         target: record.target,
         compatibility: record.compatibility,
         scope: record.scope,
-        audited: record.signal.is_some(),
     })
 }
 
@@ -103,7 +95,6 @@ pub fn reopen_service(
 #[serde(deny_unknown_fields)]
 pub(super) struct Origin {
     pub owner: Identity,
-    pub signal: Option<SignalTarget>,
     pub scope: Option<Scope>,
     pub target: crate::napcat::runtime::start_intent::Target,
 }
@@ -117,12 +108,11 @@ pub(super) fn stop_origin(
     let record = authenticated(tx, refs, instance, installation, deadline, false)?;
     Ok(Origin {
         owner: record.owner,
-        signal: record.signal,
         scope: record.scope,
         target: record.target,
     })
 }
-/// Authenticated launch metadata to publish with the original process.
+/// Launch metadata to publish with the original process.
 pub(super) struct Binding<'a> {
     pub target: &'a crate::napcat::runtime::start_intent::Target,
     pub compatibility: &'a super::compatibility::Key,

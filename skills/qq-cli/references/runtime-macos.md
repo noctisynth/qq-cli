@@ -1,6 +1,6 @@
 # Apple Silicon QQ CLI setup and maintenance
 
-Use native Apple Silicon macOS. The CLI prepares a dedicated official QQ 7.0.2-53644 copy and defaults to NapCat Framework v4.18.41; v4.18.38 is also in its platform catalog. Intel/Rosetta is outside scope. Preserve ordinary QQ installations and unrelated windows.
+Use native Apple Silicon macOS. The CLI prepares a dedicated locally signed QQ copy (preferring local `/Applications/QQ.app` or `QQ_CLI_QQ_APP`, falling back to a local or official DMG) and defaults to NapCat Framework v4.18.41; other explicit semver releases are also supported. Intel/Rosetta is outside scope. Preserve ordinary QQ installations and unrelated windows.
 
 ## Get the CLI
 
@@ -22,19 +22,19 @@ Within the user's current setup authorization:
 
 1. Check `napcat instances`; select an intended instance with `--instance ID` when needed. A failed read is not permission to create another account session.
 2. Run `napcat install --version v4.18.41` (pinned recommended versions: v4.18.41, v4.18.38, v4.18.37; other explicit semver GitHub Releases or local `--from <zip>` are also accepted). Install/start are separate; start uses the registered Framework installation.
-3. Run `napcat start --new [--request-id KEY]` (`--request-id` is optional; pass it when durable deduplication is needed). The CLI obtains the official QQ image and prepares a dedicated locally signed QQ app with isolated data. It preserves the system QQ installation.
+3. Run `napcat start --new [--request-id KEY]` (`--request-id` is optional; pass it when durable deduplication is needed). The CLI clones `/Applications/QQ.app` (or mounts the official DMG when absent), patches the copy's adapter entry, and re-signs it locally with isolated data. It preserves the system QQ installation.
 4. On `AUTH_REQUIRED`, let the user complete login in that dedicated QQ window. Run `--instance ID status` and verify the actual account. Do not infer identity from a QR code or send a test message without authorization.
 5. Once ready, run `--instance ID napcat start` once if needed to finish setup. Doctor is read-only; preparing files does not confirm an online account.
 
-Start defaults to 900 seconds; `--timeout` accepts 1 through 1800 seconds. Do not substitute Shell or LiteLoader when validation fails.
+Start defaults to 120 seconds; `--timeout` accepts 1 through 600 seconds. Do not substitute Shell or LiteLoader when validation fails.
 
 ## Existing sessions
 
 `--instance ID napcat start` reuses a live owned run or prepares a successor of a proven stopped instance, preserving the instance ID and its authenticated QQ data directory. Different instances have separate data directories. New runs use independent credentials and require actual account confirmation. QQ may retain the account but still require clicking Login or scanning a QR code; follow its window. Historical runtime files and write receipts remain available.
 
-With explicit maintenance authorization, `--instance ID napcat restart` checks inputs before closing the original QQ window, then prepares its successor. Its macOS preparation budget is 900 seconds. A retry bound to the original run recovers the recorded successor; it does not stop a later run chosen by guessing a PID. After unknown dispatch use `status`/`doctor`, not another new session.
+With explicit maintenance authorization, `--instance ID napcat restart` checks inputs before closing the original QQ window, then prepares its successor. Its macOS preparation budget is 120 seconds. A retry bound to the original run recovers the recorded successor; it does not stop a later run chosen by guessing a PID. After unknown dispatch use `status`/`doctor`, not another new session.
 
-`--instance ID napcat stop` forcefully closes only the recorded owned tree and dedicated QQ window; it does not log out or save drafts. Preserve unrelated windows. `STOP_OUTCOME_UNKNOWN` may leave original members paused: inspect/recover the same instance and retain its records. Successful repeated completion reports `reused: true`. Older runs missing original stop receipts are refused for automatic stop.
+`--instance ID napcat stop` terminates only the recorded managed process group (`SIGTERM` then `SIGKILL`) and dedicated QQ window; it does not log out or save drafts. Preserve unrelated windows. On `STOP_OUTCOME_UNKNOWN`, inspect/recover the same instance and retain its records. Successful repeated completion reports `reused: true`.
 
 `napcat remove ID` unregisters a proven stopped instance while preserving installations, credentials, QQ data, runtime files and requests. Repeated completion is reused. `napcat uninstall INSTALLATION_ID` removes an unreferenced Framework installation; stopped registrations still hold references, so remove them first when intended.
 
@@ -42,7 +42,7 @@ The default is v4.18.41. Another installed version such as v4.18.38 can be expli
 
 For authorized version maintenance, first `napcat install --version VERSION`, then `--instance ID napcat update --version VERSION`. A different installation closes the original owned QQ window and creates its successor, preserving the instance ID, previous materials and a rollback reference. An update to the same installation reuses a live run or resumes its preparation/startup.
 
-`--instance ID napcat rollback` uses the authenticated previous installation, which must remain installed. No history returns `ROLLBACK_UNAVAILABLE`. Update and rollback default to 900 seconds; `--timeout` accepts 1 through 1800. Missing, modified or unsupported targets fail before stopping. Current, pending and rollback installation references block uninstall.
+`--instance ID napcat rollback` uses the authenticated previous installation, which must remain installed. No history returns `ROLLBACK_UNAVAILABLE`. Update and rollback default to 120 seconds; `--timeout` accepts 1 through 600. Missing, modified or unsupported targets fail before stopping. Current, pending and rollback installation references block uninstall.
 
 If `VERSION_MAINTENANCE_PENDING` is returned, resume the exact recorded update/rollback. Ordinary start/restart will not silently run the old version. Retain the internal startup request key for recovery. A new rollback after completion is a new switch; inspect an unknown outcome instead of blindly issuing it again.
 
@@ -50,9 +50,8 @@ If `VERSION_MAINTENANCE_PENDING` is returned, resume the exact recorded update/r
 
 Use `request get KEY` for the original creation/start outcome; retain returned internal startup keys too. `preparing`/`prepared` can resume the same intended run. Starting/unknown outcomes are not permission to dispatch it again or choose another process.
 
-Doctor is read-only. Use it for a concrete failure, not before every business call. Respect system permission prompts and return Keychain failures to the user; do not weaken access controls, replace signing keys, extract credentials or edit private records to bypass errors. Never terminate, inject into or take over an ordinary QQ process.
+Doctor is read-only. Use it for a concrete failure, not before every business call. Respect system permission prompts; do not weaken access controls, extract credentials or edit private records to bypass errors. Never terminate, inject into or take over an ordinary QQ process.
 
 Reads, contacts, history and sends still require their own task scope. Respect the intended account and other active sessions when a new login could displace one.
 
-
-Explicit `napcat clean-cache --request-id KEY` follows [cache cleanup rules](runtime.md) (the explicit upstream cache cleanup section): send/unrestricted targets, `cleanupVerified:false`, no replay of unknown outcomes. Native macOS cleanup/sandbox effects remain unverified.
+Explicit `napcat clean-cache [--request-id KEY]` follows [cache cleanup rules](runtime.md) (the explicit upstream cache cleanup section): send/unrestricted targets, `cleanupVerified:false`, no replay of unknown outcomes.

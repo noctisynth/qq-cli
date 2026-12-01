@@ -40,8 +40,8 @@ Apple Silicon macOS 开发检查（先执行 `cargo fetch --locked`）：
 ./scripts/check-macos.sh
 ```
 
-macOS 构建使用 Apple Command Line Tools 的 Clang 与系统 SDK 编译 socket、audit token 信号、进程发现等窄原生适配。CLI 与业务逻辑仍使用 Rust，原生边界见架构文档。
-macOS 开发门禁需要 Python 3.9 或更新版本运行原创分发合成检查，还需要 Node.js 22 或更新版本，以执行原创 Framework 薄适配的合成测试；无需安装 npm 包，也不读取或启动 QQ。这是开发检查依赖，CLI 不依赖外部 Node.js 运行时。签名负例测试使用系统 `codesign` 对临时目录中的原创测试程序副本做 ad-hoc 签名，再确认其不能冒充官方 QQ；不修改 QQ 应用。
+macOS 构建现已完全纯 Rust（无 `build.rs`、`cc` 或 C 适配文件），通过 `libc`/`rustix` 与系统 `codesign`/`hdiutil`/`cp`/`ditto` 完成副本克隆、动态自底向上重签名与进程组管理。原生边界见架构文档。
+macOS 开发门禁需要 Python 3.9 或更新版本运行原创分发合成检查，还需要 Node.js 22 或更新版本，以执行原创 Framework 薄适配的合成测试；无需安装 npm 包，也不读取或启动 QQ。这是开发检查依赖，CLI 不依赖外部 Node.js 运行时。合成测试使用系统 `clang` 与 `codesign` 编译并签名临时目录中的原创测试程序，不修改本机 `/Applications/QQ.app`。
 
 该入口运行分发包合成检查、原生 arm64 的 fmt、Clippy、全部可编译测试及 release 构建，自动解析临时目录的系统别名，保持私有状态拒绝符号链接的规则。测试需要回环监听及创建原创子进程的权限，不访问 QQ。TLS 测试为每次运行生成短期证书，仅向合成客户端添加信任，不修改系统证书库。
 Windows 原生、安装器和发布包检查仍执行 `check.ps1`。真实 QQ 操作须另按当前授权范围进行，离线检查不会启动 QQ。

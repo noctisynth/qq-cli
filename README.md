@@ -233,7 +233,7 @@ qq-cli --instance <instance-id> napcat update --version VERSION
 
 同安装 update 复用现有运行；跨安装切换保留实例、数据及回滚引用。
 
-需要回滚时，运行 `qq-cli --instance <instance-id> napcat rollback`，使用仍已安装的上一安装，无历史返回 `ROLLBACK_UNAVAILABLE`。操作结果未知时按原操作指引恢复，不反复切换。macOS restart 默认900秒，update/rollback 默认900秒且支持 `--timeout` 指定1至1800秒。
+需要回滚时，运行 `qq-cli --instance <instance-id> napcat rollback`，使用仍已安装的上一安装，无历史返回 `ROLLBACK_UNAVAILABLE`。操作结果未知时按原操作指引恢复，不反复切换。macOS 的 `start`/`restart`/`update`/`rollback` 默认超时 120 秒，支持 `--timeout` 指定 1 至 600 秒。
 
 被实例、回滚目标或未完成维护引用的 Framework 安装不能卸载；停止本身不会解除安装引用。`napcat remove INSTANCE_ID` 仅注销已停止实例，保留 QQ 数据、凭据、运行材料和请求记录。
 

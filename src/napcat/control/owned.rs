@@ -1,38 +1,68 @@
-//! Fixed-route management protocol adapter. Lifecycle state supplies the pinned endpoint.
+//! Fixed-route management protocol adapter over single-stack loopback `reqwest`.
 use super::{Backend, RESPONSE_LIMIT, Route};
 use crate::core::error::{AppError, Result};
 #[cfg(windows)]
 use crate::native::job::Job;
 use crate::native::process::Pinned;
 use crate::storage::config::Config;
-use crate::transport::owned_wire::OwnedHttp;
-use crate::transport::ownership::Guard;
+use crate::transport::client::LoopbackHttp;
 use serde_json::Value;
 use std::time::Instant;
 
+enum ProcessGuard<'a> {
+    #[cfg(windows)]
+    Windows(&'a Job, &'a Pinned),
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    Macos(&'a Pinned),
+}
+
+impl ProcessGuard<'_> {
+    fn verify(&self, deadline: Instant) -> Result<()> {
+        match self {
+            #[cfg(windows)]
+            Self::Windows(job, owner) => {
+                owner.verify(deadline)?;
+                if !job.contains(owner, deadline)? {
+                    return Err(AppError::new(
+                        "ENDPOINT_OWNER_MISMATCH",
+                        "Backend process no longer matches its run.",
+                        4,
+                    ));
+                }
+                Ok(())
+            }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            Self::Macos(owner) => owner.verify(deadline),
+        }
+    }
+}
+
 pub struct OwnedControl<'a> {
-    wire: OwnedHttp<'a>,
+    guard: ProcessGuard<'a>,
+    wire: LoopbackHttp,
     limit: usize,
 }
+
 impl<'a> OwnedControl<'a> {
-    /// Inputs must originate from authenticated runtime state, never an arbitrary URL.
-    /// Construction sends nothing. Each request independently proves socket ownership.
     #[cfg(windows)]
     pub fn new(job: &'a Job, owner: &'a Pinned, endpoint: &str, config: &Config) -> Result<Self> {
-        Self::with_guard(Guard::Windows(job, owner), endpoint, config)
+        Self::with_guard(ProcessGuard::Windows(job, owner), endpoint, config)
     }
-    /// Lifecycle must authenticate the recorded process before supplying this capability.
+
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     pub fn for_process(owner: &'a Pinned, endpoint: &str, config: &Config) -> Result<Self> {
-        Self::with_guard(Guard::Macos(owner), endpoint, config)
+        Self::with_guard(ProcessGuard::Macos(owner), endpoint, config)
     }
-    fn with_guard(guard: Guard<'a>, endpoint: &str, config: &Config) -> Result<Self> {
+
+    fn with_guard(guard: ProcessGuard<'a>, endpoint: &str, config: &Config) -> Result<Self> {
         Ok(Self {
-            wire: OwnedHttp::new(guard, endpoint, config)?,
+            guard,
+            wire: LoopbackHttp::new(endpoint, config)?,
             limit: RESPONSE_LIMIT.min(config.response_bytes),
         })
     }
 }
+
 impl Backend for OwnedControl<'_> {
     fn post(
         &self,
@@ -59,7 +89,11 @@ impl Backend for OwnedControl<'_> {
         if !valid {
             return Err(AppError::invalid());
         }
-        self.wire
-            .post(route.path(), credential, payload, deadline, self.limit)
+        self.guard.verify(deadline)?;
+        let bytes = self
+            .wire
+            .post(route.path(), credential, payload, deadline, self.limit)?;
+        self.guard.verify(deadline)?;
+        Ok(bytes)
     }
 }

@@ -51,8 +51,7 @@ impl Connection {
         Self::connect_with(endpoint, token, deadline, Ok)
     }
 
-    /// Lifecycle must authenticate these native capabilities before calling.
-    /// No Upgrade or Bearer bytes are sent until this exact socket has passed ownership verification.
+    /// Verifies the managed job and backend process identity before opening the loopback WebSocket.
     #[cfg(windows)]
     pub fn connect_owned(
         endpoint: &str,
@@ -61,15 +60,28 @@ impl Connection {
         owner: &crate::native::process::Pinned,
         deadline: Instant,
     ) -> Result<Self> {
-        Self::connect_guarded(
-            endpoint,
-            token,
-            super::ownership::Guard::Windows(job, owner),
-            deadline,
-        )
+        crate::core::deadline::check(deadline)?;
+        owner.verify(deadline)?;
+        if !job.contains(owner, deadline)? {
+            return Err(AppError::new(
+                "ENDPOINT_OWNER_MISMATCH",
+                "Backend process no longer matches its run.",
+                4,
+            ));
+        }
+        let connection = Self::connect(endpoint, token, deadline)?;
+        owner.verify(deadline)?;
+        if !job.contains(owner, deadline)? {
+            return Err(AppError::new(
+                "ENDPOINT_OWNER_MISMATCH",
+                "Backend process no longer matches its run.",
+                4,
+            ));
+        }
+        Ok(connection)
     }
 
-    /// Authenticated lifecycle supplies the owner; handshake uses only the bound socket.
+    /// Verifies the recorded backend process identity before opening the loopback WebSocket.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     pub fn connect_process(
         endpoint: &str,
@@ -77,24 +89,10 @@ impl Connection {
         owner: &crate::native::process::Pinned,
         deadline: Instant,
     ) -> Result<Self> {
-        Self::connect_guarded(
-            endpoint,
-            token,
-            super::ownership::Guard::Macos(owner),
-            deadline,
-        )
-    }
-    #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
-    fn connect_guarded(
-        endpoint: &str,
-        token: &str,
-        guard: super::ownership::Guard<'_>,
-        deadline: Instant,
-    ) -> Result<Self> {
-        let connection = Self::connect_with(endpoint, token, deadline, |stream| {
-            guard.bind(stream, deadline)
-        })?;
-        guard.verify(deadline)?;
+        crate::core::deadline::check(deadline)?;
+        owner.verify(deadline)?;
+        let connection = Self::connect(endpoint, token, deadline)?;
+        owner.verify(deadline)?;
         Ok(connection)
     }
 

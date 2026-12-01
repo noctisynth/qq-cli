@@ -1240,15 +1240,11 @@ name = "qq-cli"
 version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
- "cc",
  "chrono",
  "clap",
  "core-foundation",
  "ctrlc",
  "getrandom 0.4.3",
- "http-body-util",
- "hyper",
- "hyper-util",
  "jsonschema",
  "keyring",
  "libc",
@@ -1263,7 +1259,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "tokio",
  "tungstenite",
  "windows",
  "windows-registry",

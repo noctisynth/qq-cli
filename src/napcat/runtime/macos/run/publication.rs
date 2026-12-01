@@ -1,6 +1,6 @@
 //! Publish only the original dispatch callback process.
 use super::journal::path;
-use super::{Binding, Platform, Pointer, Record, SignalTarget, conflict};
+use super::{Binding, Platform, Pointer, Record, conflict};
 use crate::{
     core::error::Result,
     native::process::Pinned,
@@ -59,7 +59,6 @@ pub(in crate::napcat::runtime::macos) fn publish(
         control_endpoint: Some(control_endpoint.into()),
         compatibility: Some(compatibility.clone()),
         scope: Some(scope.clone()),
-        signal: Some(SignalTarget::capture(owner, deadline)?),
     };
     crate::storage::state::private_dir(path.parent().ok_or_else(conflict)?)?;
     let reference = refs.issue("j2", &record)?;

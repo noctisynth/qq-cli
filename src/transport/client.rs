@@ -1,13 +1,289 @@
-use std::io::Read;
+use std::io::{ErrorKind, Read, Write};
 use std::time::{Duration, Instant};
 
 use reqwest::blocking::Client;
-use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
+use reqwest::header::{
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_ENCODING, CONTENT_TYPE, HeaderMap,
+    HeaderValue,
+};
 use serde_json::{Value, json};
 
 use crate::core::domain::{decimal_id, identifier};
 use crate::core::error::{AppError, Result};
 use crate::storage::config::Config;
+
+pub(crate) const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+
+pub(crate) fn authorization_header(token: &str) -> Result<HeaderValue> {
+    if token.is_empty() || token.len() > 4096 || !token.bytes().all(|b| (33..127).contains(&b)) {
+        return Err(AppError::new(
+            "CREDENTIAL_INVALID",
+            "Backend credentials are invalid.",
+            2,
+        ));
+    }
+    let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|_| AppError::new("CREDENTIAL_INVALID", "Backend credentials are invalid.", 2))?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+/// Shared single-stack loopback HTTP/1.1 transport backed by `reqwest::blocking::Client`.
+/// Enforces literal loopback endpoints, no proxies, no redirects, no retries,
+/// explicit request/response byte limits, and per-call total deadlines.
+pub(crate) struct LoopbackHttp {
+    client: Client,
+    endpoint: Endpoint,
+    timeout: Duration,
+}
+
+impl LoopbackHttp {
+    pub(crate) fn new(endpoint: &str, config: &Config) -> Result<Self> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        if !(1024..=MAX_REQUEST_BYTES).contains(&config.response_bytes)
+            || !(1..=60).contains(&config.request_timeout_seconds)
+        {
+            return Err(AppError::new(
+                "CONFIG_INVALID",
+                "Backend transport limits are outside the supported range.",
+                2,
+            ));
+        }
+        let timeout = Duration::from_secs(u64::from(config.request_timeout_seconds));
+        let client = Client::builder()
+            .http1_only()
+            .pool_max_idle_per_host(0)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(timeout)
+            .connect_timeout(timeout.min(Duration::from_secs(5)))
+            .build()
+            .map_err(|_| {
+                AppError::new(
+                    "HTTP_INIT",
+                    "Local backend transport could not be initialized.",
+                    6,
+                )
+            })?;
+        Ok(Self {
+            client,
+            endpoint,
+            timeout,
+        })
+    }
+
+    pub(crate) fn post(
+        &self,
+        path: &str,
+        credential: Option<&str>,
+        payload: &Value,
+        deadline: Instant,
+        limit: usize,
+    ) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.post_chunks(path, credential, payload, deadline, limit, &mut |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(bytes)
+    }
+
+    pub(crate) fn post_chunks(
+        &self,
+        path: &str,
+        credential: Option<&str>,
+        payload: &Value,
+        deadline: Instant,
+        limit: usize,
+        receive: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<()> {
+        crate::core::deadline::check(deadline)?;
+        if !path.starts_with('/')
+            || path.contains("//")
+            || !path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'.'))
+            || path.split('/').any(|part| matches!(part, "." | ".."))
+        {
+            return Err(AppError::invalid());
+        }
+        let auth = credential.map(authorization_header).transpose()?;
+        let deadline = deadline.min(Instant::now() + self.timeout);
+        let mut body = BoundedPayload(Vec::new());
+        serde_json::to_writer(&mut body, payload).map_err(|_| {
+            AppError::new(
+                "REQUEST_LIMIT",
+                "Backend request payload exceeds its size limit.",
+                2,
+            )
+        })?;
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| AppError::new("DEADLINE", "Operation deadline exceeded.", 3))?;
+
+        let url = format!("{}{}", self.endpoint.as_str(), path.trim_start_matches('/'));
+        let mut request = self
+            .client
+            .post(url)
+            .header(ACCEPT, "application/json")
+            .header(ACCEPT_ENCODING, "identity")
+            .header(CONTENT_TYPE, "application/json")
+            .header(CONNECTION, "close")
+            .timeout(remaining)
+            .body(body.0);
+        if let Some(auth) = auth {
+            request = request.header(AUTHORIZATION, auth);
+        }
+
+        let mut response = request.send().map_err(|error| {
+            if is_timeout_error(&error, deadline) {
+                AppError::new("DEADLINE", "Operation deadline exceeded.", 3)
+            } else if is_connection_refused(&error) {
+                AppError::new(
+                    "BACKEND_NOT_LISTENING",
+                    "Backend refused the connection before any request was sent.",
+                    3,
+                )
+            } else {
+                AppError::new(
+                    "BACKEND_TRANSPORT",
+                    "Backend request or response failed; no automatic retry was attempted.",
+                    3,
+                )
+            }
+        })?;
+
+        let header_bytes: usize = response
+            .headers()
+            .iter()
+            .map(|(k, v)| k.as_str().len() + v.len() + 4)
+            .sum();
+        if header_bytes > 32 * 1024 {
+            return Err(AppError::new(
+                "BACKEND_TRANSPORT",
+                "Backend response headers exceed the supported size limit.",
+                3,
+            ));
+        }
+        if matches!(response.status().as_u16(), 401 | 403) {
+            return Err(AppError::new(
+                "BACKEND_AUTH",
+                "Backend rejected authentication.",
+                3,
+            ));
+        }
+        if !response.status().is_success() {
+            return Err(AppError::new(
+                "BACKEND_HTTP",
+                "Backend returned an unsuccessful HTTP status.",
+                3,
+            ));
+        }
+        if response
+            .headers()
+            .get(CONTENT_ENCODING)
+            .is_some_and(|v| v.to_str().ok() != Some("identity"))
+        {
+            return Err(AppError::protocol());
+        }
+        if response
+            .content_length()
+            .is_some_and(|size| size > limit as u64)
+        {
+            return Err(AppError::new(
+                "RESPONSE_LIMIT",
+                "Backend response exceeds its size limit.",
+                3,
+            ));
+        }
+
+        let mut total = 0usize;
+        let mut buffer = [0u8; 16384];
+        loop {
+            crate::core::deadline::check(deadline)?;
+            let count = response.read(&mut buffer).map_err(|error| {
+                if Instant::now() >= deadline
+                    || matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
+                {
+                    AppError::new("DEADLINE", "Operation deadline exceeded.", 3)
+                } else {
+                    AppError::new(
+                        "BACKEND_TRANSPORT",
+                        "Backend request or response failed; no automatic retry was attempted.",
+                        3,
+                    )
+                }
+            })?;
+            if count == 0 {
+                break;
+            }
+            total = total.checked_add(count).ok_or_else(|| {
+                AppError::new(
+                    "RESPONSE_LIMIT",
+                    "Backend response exceeds its size limit.",
+                    3,
+                )
+            })?;
+            if total > limit {
+                return Err(AppError::new(
+                    "RESPONSE_LIMIT",
+                    "Backend response exceeds its size limit.",
+                    3,
+                ));
+            }
+            receive(&buffer[..count])?;
+        }
+        crate::core::deadline::check(deadline)
+    }
+}
+
+struct BoundedPayload(Vec<u8>);
+impl Write for BoundedPayload {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.0.len().saturating_add(data.len()) > MAX_REQUEST_BYTES {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "request payload limit",
+            ));
+        }
+        self.0.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn is_connection_refused(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        if let Some(io) = err.downcast_ref::<std::io::Error>()
+            && io.kind() == ErrorKind::ConnectionRefused
+        {
+            return true;
+        }
+        current = err.source();
+    }
+    false
+}
+
+fn is_timeout_error(error: &reqwest::Error, deadline: Instant) -> bool {
+    if Instant::now() >= deadline || error.is_timeout() {
+        return true;
+    }
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        if let Some(io) = err.downcast_ref::<std::io::Error>()
+            && matches!(io.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
+        {
+            return true;
+        }
+        current = err.source();
+    }
+    false
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
@@ -229,6 +505,18 @@ impl OneBotClient {
                     3,
                 )
             })?;
+        let header_bytes: usize = response
+            .headers()
+            .iter()
+            .map(|(k, v)| k.as_str().len() + v.len() + 4)
+            .sum();
+        if header_bytes > 32 * 1024 {
+            return Err(AppError::new(
+                "BACKEND_TRANSPORT",
+                "Backend response headers exceed the supported size limit.",
+                3,
+            ));
+        }
         if matches!(response.status().as_u16(), 401 | 403) {
             return Err(AppError::new(
                 "BACKEND_AUTH",

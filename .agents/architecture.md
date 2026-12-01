@@ -16,14 +16,12 @@
 | `native` | 最小平台进程能力（PID/启动时间观察、进程树终止） | 不依赖 `app`/`cli` |
 | `transport` | OneBot HTTP/WS 客户端（`client`/`websocket`）、原生流式分帧（`stream`）、离线 178 项 API 目录元数据（`catalog`）、媒体字节传输（`media`） | 不依赖 `app`/`cli`/`messaging` |
 
-## 目标工程约束与当前实现差异（`v0.2.3`）
+## 工程约束（已按 RFC-0010 落地）
 
-RFC-0010 采纳后的目标架构与当前 `v0.2.3` 代码存在阶段性差异，具体拆解任务见 [TODO.md](TODO.md)：
-
-- **纯 Rust 与 `unsafe` 边界**：目标形态为纯 Rust（无 `build.rs`、`cc` 与 C 适配文件），`Cargo.toml` 保持 `unsafe_code = "deny"`，仅在必要时于 `src/native/` 的极少数平台进程 FFI 边界按模块放行。*当前 `v0.2.3` 仍包含 4 个 macOS C 适配文件与 10 个 `unsafe` 放行模块（Phase 3–4 移除）。*
-- **无隐藏自工作进程**：目标形态下 `src/main.rs` 仅作为普通 CLI 入口，不拦截 `--internal-*` 自工作进程标志。*Phase 2 已移除 `--internal-macos-keychain-authorization-v1`；剩余 macOS 挂载/复制/签名自工作进程与 `tests/probes/macos_assembly.rs` 待 Phase 3 移除。*
-- **单栈 HTTP 传输**：目标形态统一使用 `reqwest`（本地回环、禁用代理/重定向/自动重试、随机 Bearer Token 鉴权），移除 `hyper`/`hyper-util`/`http-body-util`/`tokio` 及 `transport/owned_wire`。*当前代码仍双栈并存（Phase 4 统一）。*
-- **轻量状态与锁顺序**：使用 `registry.json` + 跨平台 `File::try_lock()` + `tempfile` 原子替换（`0600`/`0700`，允许 `/tmp` 等系统祖先路径符号链接）；已移除 `storage/state/durable/` 与 `storage/references.rs` 的 HMAC 签名；状态事务仅保护短磁盘读写，**网络调用、进程等待与长文件 I/O 绝不持有 `state.lock`**。*剩余 macOS 专用运行时子目录随 Phase 3 一起收敛为 `instances/<id>/`。*
+- **纯 Rust 与 `unsafe` 边界**：全仓为纯 Rust（无 `build.rs`、`cc` 与任何 C 适配文件），`Cargo.toml` 保持 `unsafe_code = "deny"`，仅在 `src/native/` 的极少数平台进程/签名 FFI 边界按模块放行。
+- **无隐藏自工作进程**：`src/main.rs` 仅为普通 CLI 入口，不含任何 `--internal-*` 自工作进程分发，也无独立探针二进制。
+- **单栈 HTTP 传输**：OneBot HTTP 与 WebUI 控制面统一使用单栈 `reqwest`（`LoopbackHttp`：仅连 `127.0.0.1` / `[::1]`、禁用代理/重定向/自动重试、随机 Bearer Token 鉴权、32 KiB 响应头上限与总截止预算），已移除 `hyper`/`hyper-util`/`http-body-util`/`tokio` 及 `transport/owned_wire` / `transport/ownership`。
+- **轻量状态与锁顺序**：使用 `registry.json` + 跨平台 `File::try_lock()` + `tempfile` 原子替换（`0600`/`0700`，允许 `/tmp` 等系统祖先路径符号链接）；已移除 `storage/state/durable/` 与 `storage/references.rs` 的 HMAC 签名；状态事务仅保护短磁盘读写，**网络调用、进程等待与长文件 I/O 绝不持有 `state.lock`**。
 - **无正则源码门禁**：已移除 `scripts/check-architecture.ps1` 与 `scripts/check-contracts.ps1`，依赖边界交由 Rust 可见性与 `clippy` 维护。
 
 ## 核心调用顺序与不变量

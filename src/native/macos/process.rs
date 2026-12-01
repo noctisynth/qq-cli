@@ -1,24 +1,15 @@
-//! Read-only process observations. A kqueue subscription is not a process-tree capability.
+//! Read-only process observations and process-group termination on macOS.
 use crate::core::error::{AppError, Result};
 use crate::native::process::Identity;
 use std::cell::Cell;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::time::Instant;
-
-#[path = "census.rs"]
-pub(crate) mod census;
+use std::time::{Duration, Instant};
 
 pub(crate) struct Watch {
     queue: OwnedFd,
     invalid: Cell<Option<&'static str>>,
 }
 impl Watch {
-    pub(crate) fn is_suspended(&self, expected: &Identity, deadline: Instant) -> Result<bool> {
-        self.verify(expected, deadline)?;
-        let status = bsd_info(expected.process_id() as i32)?.pbi_status;
-        self.verify(expected, deadline)?;
-        Ok(status == libc::SSTOP)
-    }
     pub(crate) fn observe(pid: u32, deadline: Instant) -> Result<(Self, Identity)> {
         let before = snapshot(pid, deadline)?;
         // SAFETY: kqueue has no pointer inputs. A successful fresh descriptor is owned exactly once.
@@ -166,21 +157,75 @@ fn raw_bsd_info(pid: i32) -> Result<Option<libc::proc_bsdinfo>> {
     }
     Ok(Some(info))
 }
-pub(crate) fn is_child(
-    child: &crate::native::process::Pinned,
-    parent: &crate::native::process::Pinned,
-    deadline: Instant,
-) -> Result<bool> {
-    parent.verify(deadline)?;
-    child.verify(deadline)?;
-    let info = bsd_info(child.identity().process_id() as i32)?;
-    if info.pbi_uid != rustix::process::geteuid().as_raw() {
-        return Err(unavailable());
+pub(crate) fn terminate_process_group(expected: &Identity, deadline: Instant) -> Result<()> {
+    crate::core::deadline::check(deadline)?;
+    if exited(expected, deadline)? {
+        return Ok(());
     }
-    let matches = info.pbi_ppid == parent.identity().process_id();
-    child.verify(deadline)?;
-    parent.verify(deadline)?;
-    Ok(matches)
+    let pinned = match crate::native::process::Pinned::reopen(expected, deadline) {
+        Ok(pinned) => pinned,
+        Err(_) if exited(expected, deadline)? => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let pid = i32::try_from(expected.process_id())
+        .ok()
+        .filter(|pid| *pid > 0)
+        .ok_or_else(unavailable)?;
+    // SAFETY: read-only pgid query for a verified positive PID.
+    let pgid = unsafe { libc::getpgid(pid) };
+    let target = if pgid == pid { -pid } else { pid };
+
+    if pinned.verify(deadline).is_err() {
+        return if exited(expected, deadline)? {
+            Ok(())
+        } else {
+            Err(unavailable())
+        };
+    }
+    send_signal(target, libc::SIGTERM)?;
+
+    let grace = deadline.min(Instant::now() + Duration::from_secs(3));
+    while Instant::now() < grace {
+        if exited(expected, deadline)? {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    if exited(expected, deadline)? {
+        return Ok(());
+    }
+
+    if pinned.verify(deadline).is_err() {
+        return if exited(expected, deadline)? {
+            Ok(())
+        } else {
+            Err(unavailable())
+        };
+    }
+    send_signal(target, libc::SIGKILL)?;
+    while Instant::now() < deadline {
+        if exited(expected, deadline)? {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    if exited(expected, deadline)? {
+        Ok(())
+    } else {
+        Err(AppError::new("DEADLINE", "Operation deadline exceeded.", 3))
+    }
+}
+
+fn send_signal(target: i32, signal: i32) -> Result<()> {
+    // SAFETY: target is either a verified positive PID or its dedicated negative PGID.
+    let rc = unsafe { libc::kill(target, signal) };
+    if rc == 0 {
+        return Ok(());
+    }
+    if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+        return Ok(());
+    }
+    Err(unavailable())
 }
 pub(crate) fn exited(expected: &Identity, deadline: Instant) -> Result<bool> {
     crate::core::deadline::check(deadline)?;

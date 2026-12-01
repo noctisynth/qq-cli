@@ -21,7 +21,7 @@
 
 ## 本地状态与凭据存储
 
-- **简洁状态结构**：使用 `registry.json` 配合常规 `tempfile` 原子替换与跨平台文件锁（`0600`/`0700` 私有权限，允许 `/tmp` 等系统祖先符号链接路径，不做本地 JSON 的 HMAC 签名，Windows 不再调用 `whoami.exe`/`icacls.exe`）。*剩余 macOS 专用运行时子目录随 Phase 3 一并收敛至 `instances/<id>/`。*
+- **简洁状态结构**：使用 `registry.json` 配合常规 `tempfile` 原子替换与跨平台文件锁（`0600`/`0700` 私有权限，允许 `/tmp` 等系统祖先符号链接路径，不做本地 JSON 的 HMAC 签名，Windows 不再调用 `whoami.exe`/`icacls.exe`）。
 - **锁顺序**：生命周期命令先取 `startup.lock`，短状态读写取 `state.lock`；网络调用、进程等待与长文件 I/O 不持有 `state.lock`。
 - **配置与端口**：预登录模板生成通用 `napcat.json`、`onebot11.json`、`webui.json`，分配三个非特权 IPv4 回环端口（HTTP、WS、WebUI 管理面）。随机生成业务 API token、WebUI 管理 token 与 JWT 密钥并存于私有凭据存储，不写入普通日志或 CLI 参数。模板开启 `array` 消息、自发事件上报与 `enableLocalFile2Url`，禁用反向上报/插件/CORS/调试与文件日志。
 
@@ -37,6 +37,6 @@
 
 ## 传输与 Windows 运行机制
 
-- **统一回环传输**：OneBot HTTP 与 WebUI 控制面统一使用单栈 `reqwest`，仅连 `127.0.0.1` / `[::1]`，禁用代理、重定向与自动重试，使用随机 Bearer Token 鉴权。*当前 `v0.2.3` 仍通过 `transport/owned_wire`（`hyper`+`tokio`）结合 `GetExtendedTcpTable` 做内核四元组归属反查（Phase 4 移除并统一至 `reqwest`）。*
+- **统一回环传输**：OneBot HTTP 与 WebUI 控制面统一使用单栈 `reqwest`（`LoopbackHttp`），仅连 `127.0.0.1` / `[::1]`，禁用代理、重定向与自动重试，使用随机 Bearer Token 鉴权并在发请求前校验受管进程存活（已移除 `hyper`/`tokio`、`owned_wire`、`ownership` 与内核 socket 四元组反查）。
 - **QQ 发现与运行目录**：发现本机官方 QQ 安装（多安装冲突时拒绝猜选）；子进程 `CWD` 设为当前实例私有运行目录，避免 QQ 向安装目录写日志破坏完整性；附带原创 `friend_loader.cjs` 与 `friend_requests.cjs` 适配器。
 - **进程生命周期**：记录受管进程 PID 与创建时间（`FILETIME`）防止 PID 复用误杀；`stop` 终止该受管进程树，不干扰无关 QQ 进程。*当前代码的 `src/native/windows/job/` 仍包含 256 位随机命名 Job、`PROC_THREAD_ATTRIBUTE_JOB_LIST` 与 `DuplicateHandle`（Phase 4 简化）。*

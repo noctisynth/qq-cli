@@ -1,4 +1,4 @@
-//! Host observations and narrow platform process/connection capabilities.
+//! Host observations and narrow platform process capabilities.
 #[cfg(windows)]
 #[path = "windows/credential_lock/mod.rs"]
 #[allow(unsafe_code)] // Audited synchronization boundary; never receives credential values.
@@ -12,18 +12,8 @@ pub mod process;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "macos/process.rs"]
-#[allow(unsafe_code)] // Read-only libproc/kqueue boundary.
+#[allow(unsafe_code)] // Read-only libproc/kqueue and process-group signal boundary.
 pub(crate) mod macos_process;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/socket.rs"]
-#[allow(unsafe_code)] // Bounded descriptor queries and original SDK adapter only.
-pub mod macos_socket;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "macos/terminate.rs"]
-#[allow(unsafe_code)] // SDK audit-token signalling; no numeric-PID fallback.
-pub mod macos_terminate;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "macos/signature.rs"]

@@ -282,8 +282,7 @@ int main(void) {{
     )
     .unwrap();
     assert!(!crate::napcat::runtime::macos::compatibility::has_evidence(&store).unwrap());
-    let target = crate::native::macos_terminate::Target::capture(&owner, deadline()).unwrap();
-    target.terminate_once(&owner, deadline()).unwrap();
+    crate::native::process::terminate_process_group(owner.identity(), deadline()).unwrap();
     let pid = rustix::process::Pid::from_raw(owner.identity().process_id() as i32).unwrap();
     rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::empty()).unwrap();
     assert_eq!(observed, "1 1 1 1");

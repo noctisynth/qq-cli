@@ -1,7 +1,7 @@
 //! At-most-once instance app deployment. Authenticated observations never restore
 //! mutation authority or grant process ownership/startup permission.
 use crate::core::error::{AppError, Result};
-use crate::napcat::install::macos::bundle::{self, Artifact};
+use crate::napcat::install::macos::bundle::Artifact;
 use crate::storage::{
     config::read_json,
     references::References,
@@ -179,57 +179,13 @@ pub fn has_record(store: &Store, instance: &Instance) -> Result<bool> {
     path.try_exists().map_err(|_| AppError::storage())
 }
 
-/// Recover the original completed deployment target without requiring a mounted
-/// Source again. This observes an authenticated artifact, never restores a writer.
+/// Recover the original completed deployment target without requiring a mounted Source again.
 pub fn completed_target(
     store: &Store,
     references: &References,
     instance: &Instance,
     deadline: Instant,
 ) -> Result<Option<Target>> {
-    Ok(completed_inventory(store, references, instance, deadline)?.map(|v| v.target))
-}
-pub(super) struct Completed {
-    pub target: Target,
-    root: PathBuf,
-    artifact: Artifact,
-    record: Record,
-}
-impl Completed {
-    pub fn receipt(&self) -> Result<String> {
-        use sha2::{Digest, Sha256};
-        Ok(format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&self.record).map_err(|_| invalid())?)
-        ))
-    }
-    pub fn execution_paths(&self, deadline: Instant) -> Result<Vec<PathBuf>> {
-        bundle::execution_paths(&self.root, deadline)
-    }
-    pub fn verify(&self, deadline: Instant) -> Result<()> {
-        self.artifact.verify(&self.root, deadline)
-    }
-    pub fn verify_in(
-        &self,
-        tx: &Transaction<'_>,
-        refs: &References,
-        deadline: Instant,
-    ) -> Result<()> {
-        let (path, root) = paths(tx.store(), &self.target)?;
-        binding(tx, &self.target)?;
-        if load(&path, refs)?.as_ref() != Some(&self.record) {
-            return Err(invalid());
-        }
-        self.artifact.verify(&root, deadline)?;
-        tx.verify_lock()
-    }
-}
-pub(super) fn completed_inventory(
-    store: &Store,
-    references: &References,
-    instance: &Instance,
-    deadline: Instant,
-) -> Result<Option<Completed>> {
     let id = crate::napcat::runtime::runtime_store::identity(&instance.id, &instance.run_id)?;
     let path = store
         .root()
@@ -248,14 +204,8 @@ pub(super) fn completed_inventory(
     };
     let (_, root) = paths(store, &record.target)?;
     artifact.verify(&root, deadline)?;
-    let artifact = artifact.clone();
     tx.verify_lock()?;
-    Ok(Some(Completed {
-        target: record.target.clone(),
-        root,
-        artifact,
-        record,
-    }))
+    Ok(Some(record.target))
 }
 
 /// Final readonly artifact check under the existing dispatch transaction.

@@ -7,7 +7,7 @@ description = "A modular Rust QQ task interface for coding agents"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/noctisynth/qq-cli"
 readme = "README.md"
-include = ["/build.rs", "/src/**", "/tests/**", "/scripts/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/CONTRIBUTING.md", "/skills/**", "/rust-toolchain.toml"]
+include = ["/src/**", "/tests/**", "/scripts/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/CONTRIBUTING.md", "/skills/**", "/rust-toolchain.toml"]
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
@@ -23,14 +23,6 @@ zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 ctrlc = "3.5.2"
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
-
-hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
-hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
-http-body-util = "0.1.5"
-tokio = { version = "1.53.3", default-features = false, features = ["rt", "net", "time"] }
-
-[build-dependencies]
-cc = "1.8.0"
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 libc = "0.2.191"

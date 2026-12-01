@@ -106,11 +106,6 @@ pub(super) fn authenticated(
             return Err(conflict());
         }
     }
-    if let Some(signal) = &record.signal
-        && signal.identity() != &record.owner
-    {
-        return Err(conflict());
-    }
     tx.verify_lock()?;
     Ok(record)
 }

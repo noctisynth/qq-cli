@@ -6,8 +6,7 @@ pub use artifact::Artifact;
 pub use signing::{SigningPlan, SigningTarget, sign_bundle};
 
 use crate::core::error::{AppError, Result};
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
@@ -99,33 +98,6 @@ pub fn write_package_json(
     }
     std::fs::write(&target, new_bytes).map_err(|_| bundle_changed())?;
     crate::core::deadline::check(deadline)
-}
-
-/// Enumerate executable regular files inside a deployed `.app` bundle (without following symlinks).
-pub(crate) fn execution_paths(app_root: &Path, deadline: Instant) -> Result<Vec<PathBuf>> {
-    crate::core::deadline::check(deadline)?;
-    let root = app_root.canonicalize().map_err(|_| bundle_changed())?;
-    let mut paths = Vec::new();
-    collect_executables(&root, &mut paths, deadline)?;
-    Ok(paths)
-}
-
-fn collect_executables(dir: &Path, out: &mut Vec<PathBuf>, deadline: Instant) -> Result<()> {
-    crate::core::deadline::check(deadline)?;
-    for entry in std::fs::read_dir(dir).map_err(|_| bundle_changed())? {
-        let entry = entry.map_err(|_| bundle_changed())?;
-        let path = entry.path();
-        let meta = std::fs::symlink_metadata(&path).map_err(|_| bundle_changed())?;
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        if meta.is_dir() {
-            collect_executables(&path, out, deadline)?;
-        } else if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
-            out.push(path);
-        }
-    }
-    Ok(())
 }
 
 fn copy_failed() -> AppError {

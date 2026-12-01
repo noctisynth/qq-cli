@@ -32,4 +32,4 @@
 ## 凭据、传输与进程管理
 
 - **凭据存储**：本地状态不再使用 Keychain HMAC 签名；实例随机生成的 NapCat API/WebUI/JWT token 保存在状态目录的 `0600` 私有文件（`credentials.json`）中，已移除 macOS Keychain 适配器、`--authorize-keychain` 及授权自工作进程，避免 ad-hoc 二进制升级触发系统 Keychain 弹窗。
-- **传输与进程控制**：目标形态下统一使用单栈 `reqwest` 与随机 Bearer Token；进程停止改为记录 PID + 启动时间并通过常规进程组 / `SIGTERM` → `SIGKILL` 清理受管进程树，移除 `build.rs`、`cc` 与剩余 3 个 C 适配文件（`census.c`/`socket.c`/`terminate.c`；`disk.c` 已在 Phase 3 移除）。*当前代码仍使用 `audit_token` 与 `census.c`/`socket.c`/`terminate.c`（Phase 4 移除）。*
+- **传输与进程控制**：统一使用单栈 `reqwest` 与随机 Bearer Token；进程停止记录 PID + 启动时间并通过专用进程组 `SIGTERM` → `SIGKILL` 清理受管进程树；已移除 `build.rs`、`cc` 与全部 4 个 C 适配文件（`census.c`/`socket.c`/`terminate.c`/`disk.c`）以及全部 7 个 `--internal-macos-*` 自工作进程。
