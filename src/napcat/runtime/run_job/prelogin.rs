@@ -82,7 +82,7 @@ pub fn retain_prelogin(
     let remaining = deadline
         .checked_duration_since(Instant::now())
         .ok_or_else(conflict)?;
-    let stream = std::net::TcpStream::connect_timeout(
+    let _stream = std::net::TcpStream::connect_timeout(
         &address,
         remaining.min(std::time::Duration::from_secs(2)),
     )
@@ -94,7 +94,7 @@ pub fn retain_prelogin(
         )
         .safe_to_retry()
     })?;
-    let (bound, owner) = job.identify_connected(stream, &expected.image, deadline)?;
+    let owner = job.find_member_by_image(&expected.image, deadline)?;
     if record
         .service
         .as_ref()
@@ -102,7 +102,6 @@ pub fn retain_prelogin(
     {
         return Err(conflict());
     }
-    let _stream = job.bind_connected(bound.into_stream(), &owner, deadline)?;
     let retained = crate::napcat::runtime::retention::retain_once(
         tx,
         refs,

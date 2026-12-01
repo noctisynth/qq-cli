@@ -1,6 +1,6 @@
 # 待办事项
 
-记录当前尚未完成的工作、架构减负路线与阻塞项（当前代码基线：`v0.2.3`）。
+记录当前尚未完成的工作、架构减负路线与阻塞项（当前代码基线：`v0.3.0+`）。
 
 ## 架构减负与门禁清理（RFC-0010）
 
@@ -26,6 +26,13 @@
   - 统一为单栈 `reqwest`（`LoopbackHttp`），移除 `transport/owned_wire.rs`、`transport/ownership.rs` 及 `Cargo.toml` 中的 `hyper`/`hyper-util`/`http-body-util`/`tokio` 依赖。
   - 删除 `build.rs`、`cc` 及剩余 3 个 macOS C 适配文件（`census.c`/`socket.c`/`terminate.c`）；macOS 进程停止简化为校验 PID + 启动时间并通过专用进程组 `SIGTERM` → `SIGKILL` 终止（简化 `src/napcat/runtime/macos/stop/` 与 `src/native/macos/process.rs`）。
   - 同步更新 `README.md`、`CONTRIBUTING.md`、`skills/qq-cli/references/runtime-macos.md` 与 `.agents/` 规范文档，并补充 Semifold changeset。
+
+## Windows 侧后续评估与减负（待 Windows 真机迭代实测）
+
+- [x] **移除 Windows 内核 TCP 表 socket 反查**：已删除 `src/native/windows/job/tcp.rs`（`GetExtendedTcpTable` / `BoundStream`）及 `Cargo.toml` 中 `Win32_NetworkManagement_IpHelper`、`Win32_Networking_WinSock` 特性；`run_job` 服务绑定改为基于受管 Job 成员与镜像路径匹配。
+- [ ] **评估精简 Windows Job 保活与启动层**：在真实 Windows 环境下评估 `src/native/windows/job/retain.rs`（保活子进程 / `DuplicateHandle`）与 `src/napcat/runtime/run_job/` 是否可进一步简化（Windows Credential Manager 因无 macOS Keychain 弹窗痛点，暂按现行实现保留）。
+- [ ] **双端生命周期状态机收敛**：评估合并或精简 `src/napcat/runtime/` 与 `src/napcat/runtime/macos/` 中平行的碎片状态机（`start_intent`、`version_intent`、`generation`、`instance_creation`、`runtime_store`、`run_job`）。
+- [ ] **Windows 真机全链路实测**：在 Windows x64 真机上实测 `v4.18.42` 在线安装、`napcat start`、`status`、`conversation list`、`contact card`、`contact friend-requests`、`media download`、`napcat restart` 与 `napcat stop`。
 
 ## 产品能力与真机验收
 

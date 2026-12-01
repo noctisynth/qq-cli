@@ -2,21 +2,20 @@ use super::journal::{load, path, save};
 use super::{Outcome, Service, ServiceRun, conflict, unknown};
 use crate::core::error::{AppError, Result};
 use crate::napcat::runtime::start_intent::Target;
-use crate::native::job::{BoundStream, Job};
+use crate::native::job::Job;
 use crate::native::process::Pinned;
 use crate::storage::{
     references::References,
     state::{Store, Transaction},
 };
 use std::time::Instant;
-/// Commit the actual HTTP service from a verified stream, retaining its Job first.
+/// Commit the HTTP service for a verified process inside the owned Job, retaining its Job first.
 /// This does not mark an account logged in, an API ready, or startup trust gates satisfied.
 pub fn bind_service(
     tx: &Transaction<'_>,
     refs: &References,
     target: &Target,
     job: &Job,
-    bound: BoundStream,
     owner: &Pinned,
     deadline: Instant,
 ) -> Result<()> {
@@ -45,11 +44,7 @@ pub fn bind_service(
     }
     let path = path(tx.store(), &target.instance_id, &target.run_id)?;
     let mut record = load(&path, refs)?;
-    if record.target != *target
-        || record.outcome != Outcome::Spawned
-        || &record.job != job.id()
-        || bound.owner() != owner.identity()
-    {
+    if record.target != *target || record.outcome != Outcome::Spawned || &record.job != job.id() {
         return Err(conflict());
     }
     let endpoint = crate::transport::client::Endpoint::parse(&instance.endpoint)?;
@@ -65,16 +60,6 @@ pub fn bind_service(
     {
         return Err(conflict());
     }
-    let address: std::net::SocketAddr = endpoint
-        .as_str()
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .parse()
-        .map_err(|_| AppError::invalid())?;
-    let stream = bound.into_stream();
-    if stream.peer_addr().map_err(|_| conflict())? != address {
-        return Err(conflict());
-    }
     if record
         .service
         .as_ref()
@@ -82,8 +67,10 @@ pub fn bind_service(
     {
         return Err(conflict());
     }
-    // Recheck the held socket immediately before retention/publication, not a new connection.
-    let _stream = job.bind_connected(stream, owner, deadline)?;
+    owner.verify(deadline)?;
+    if !job.contains(owner, deadline)? {
+        return Err(conflict());
+    }
     let retention = if record.service.is_some() || record.prelogin.is_some() {
         crate::napcat::runtime::retention::existing
     } else {
@@ -179,7 +166,7 @@ pub fn discover_service(
     let remaining = deadline
         .checked_duration_since(Instant::now())
         .ok_or_else(conflict)?;
-    let stream = std::net::TcpStream::connect_timeout(
+    let _stream = std::net::TcpStream::connect_timeout(
         &address,
         remaining.min(std::time::Duration::from_secs(2)),
     )
@@ -191,8 +178,16 @@ pub fn discover_service(
         )
         .safe_to_retry()
     })?;
-    let (bound, owner) = job.identify_connected(stream, &expected.image, deadline)?;
-    bind_service(tx, refs, target, job, bound, &owner, deadline)?;
+    let owner = if let Some(control) = &record.prelogin {
+        let owner = Pinned::reopen(&control.owner, deadline)?;
+        if owner.identity().image() != expected.image || !job.contains(&owner, deadline)? {
+            return Err(conflict());
+        }
+        owner
+    } else {
+        job.find_member_by_image(&expected.image, deadline)?
+    };
+    bind_service(tx, refs, target, job, &owner, deadline)?;
     reopen_service(tx.store(), refs, instance, installation, deadline)
 }
 

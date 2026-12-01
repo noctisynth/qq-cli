@@ -167,25 +167,11 @@ fn signed_job_precedes_original_child_and_root_recovers_without_respawn() {
                 .code,
             "SERVICE_DISCOVERY_UNAVAILABLE"
         );
-        let connect = || {
-            let stream =
-                std::net::TcpStream::connect_timeout(&endpoint, Duration::from_secs(2)).unwrap();
-            recovered
-                .job()
-                .identify_connected(stream, recovered.root().identity().image(), deadline())
-                .unwrap()
-        };
-        let (bound, owner) = connect();
-        bind_service(
-            &tx,
-            &refs,
-            &target(),
-            recovered.job(),
-            bound,
-            &owner,
-            deadline(),
-        )
-        .unwrap();
+        let owner = recovered
+            .job()
+            .find_member_by_image(recovered.root().identity().image(), deadline())
+            .unwrap();
+        bind_service(&tx, &refs, &target(), recovered.job(), &owner, deadline()).unwrap();
         let pointer = path(&store, "original-instance", "original-run").unwrap();
         let original_pointer = std::fs::read(&pointer).unwrap();
         let mut inconsistent = load(&pointer, &refs).unwrap();
@@ -209,17 +195,7 @@ fn signed_job_precedes_original_child_and_root_recovers_without_respawn() {
             "RUN_JOB_CONFLICT"
         );
         std::fs::write(&pointer, &original_pointer).unwrap();
-        let (bound, owner) = connect();
-        bind_service(
-            &tx,
-            &refs,
-            &target(),
-            recovered.job(),
-            bound,
-            &owner,
-            deadline(),
-        )
-        .unwrap();
+        bind_service(&tx, &refs, &target(), recovered.job(), &owner, deadline()).unwrap();
         assert_eq!(std::fs::read(&pointer).unwrap(), original_pointer);
         let service = reopen_service(
             &store,
@@ -293,19 +269,7 @@ fn signed_job_precedes_original_child_and_root_recovers_without_respawn() {
         let saved = store.root().join("original-saved-retention.json");
         assert!(retention.starts_with(root) && saved.starts_with(root));
         std::fs::rename(&retention, &saved).unwrap();
-        let (bound, owner) = connect();
-        assert!(
-            bind_service(
-                &tx,
-                &refs,
-                &target(),
-                recovered.job(),
-                bound,
-                &owner,
-                deadline()
-            )
-            .is_err()
-        );
+        assert!(bind_service(&tx, &refs, &target(), recovered.job(), &owner, deadline()).is_err());
         assert!(!retention.exists());
         std::fs::rename(&saved, &retention).unwrap();
         assert_eq!(std::fs::read(&pointer).unwrap(), original_pointer);

@@ -204,17 +204,16 @@ impl Managed {
             current.ws_endpoint = Some(format!("ws://{}/event", endpoints[1]));
         }
         tx.persist().unwrap();
-        let stream = TcpStream::connect_timeout(&endpoints[0], Duration::from_secs(2)).unwrap();
-        let (bound, owner) = running
+        let _stream = TcpStream::connect_timeout(&endpoints[0], Duration::from_secs(2)).unwrap();
+        let owner = running
             .job()
-            .identify_connected(stream, running.root().identity().image(), deadline())
+            .find_member_by_image(running.root().identity().image(), deadline())
             .unwrap();
         qq_cli::napcat::runtime::run_job::bind_service(
             &tx,
             &refs,
             &target,
             running.job(),
-            bound,
             &owner,
             deadline(),
         )

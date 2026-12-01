@@ -622,17 +622,16 @@ fn managed_cli_recovers_signed_service_and_withholds_reads_after_account_or_reco
     let mut tx = store.transaction(deadline()).unwrap();
     tx.registry.instances[0].endpoint = format!("http://{}/", endpoints[0]);
     tx.persist().unwrap();
-    let stream = TcpStream::connect_timeout(&endpoints[0], Duration::from_secs(2)).unwrap();
-    let (bound, owner) = running
+    let _stream = TcpStream::connect_timeout(&endpoints[0], Duration::from_secs(2)).unwrap();
+    let owner = running
         .job()
-        .identify_connected(stream, running.root().identity().image(), deadline())
+        .find_member_by_image(running.root().identity().image(), deadline())
         .unwrap();
     qq_cli::napcat::runtime::run_job::bind_service(
         &tx,
         &refs,
         &target,
         running.job(),
-        bound,
         &owner,
         deadline(),
     )

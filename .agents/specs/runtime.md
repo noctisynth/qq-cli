@@ -39,4 +39,4 @@
 
 - **统一回环传输**：OneBot HTTP 与 WebUI 控制面统一使用单栈 `reqwest`（`LoopbackHttp`），仅连 `127.0.0.1` / `[::1]`，禁用代理、重定向与自动重试，使用随机 Bearer Token 鉴权并在发请求前校验受管进程存活（已移除 `hyper`/`tokio`、`owned_wire`、`ownership` 与内核 socket 四元组反查）。
 - **QQ 发现与运行目录**：发现本机官方 QQ 安装（多安装冲突时拒绝猜选）；子进程 `CWD` 设为当前实例私有运行目录，避免 QQ 向安装目录写日志破坏完整性；附带原创 `friend_loader.cjs` 与 `friend_requests.cjs` 适配器。
-- **进程生命周期**：记录受管进程 PID 与创建时间（`FILETIME`）防止 PID 复用误杀；`stop` 终止该受管进程树，不干扰无关 QQ 进程。*当前代码的 `src/native/windows/job/` 仍包含 256 位随机命名 Job、`PROC_THREAD_ATTRIBUTE_JOB_LIST` 与 `DuplicateHandle`（Phase 4 简化）。*
+- **进程生命周期**：记录受管进程 PID 与创建时间（`FILETIME`）防止 PID 复用误杀；`stop` 终止该受管进程树，不干扰无关 QQ 进程。已移除 `job/tcp.rs` 的 Win32 `GetExtendedTcpTable` 内核 TCP 表反查，服务绑定改按受管 Job 成员与镜像匹配；`src/native/windows/job/` 中的命名 Job 与 `retain` 保活机制留待 Windows 真机迭代评估（见 [TODO.md](../TODO.md)）。

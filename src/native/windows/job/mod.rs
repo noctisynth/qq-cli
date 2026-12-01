@@ -5,14 +5,12 @@ mod stop;
 pub(crate) use stop::StopJob;
 mod retain;
 mod spawn;
-mod tcp;
 use crate::core::error::{AppError, Result};
 use crate::native::process::Pinned;
 pub use retain::Retained;
 use serde::{Deserialize, Serialize};
 pub use spawn::{SpawnSpec, Spawned};
 use std::time::Instant;
-pub use tcp::BoundStream;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, HLOCAL, LocalFree,
     SetLastError,
@@ -219,6 +217,52 @@ impl Job {
             .contains(&process.identity().process_id());
         process.verify(deadline)?;
         Ok(found)
+    }
+    /// Find the earliest live process inside this owned Job whose executable image matches `expected_image`.
+    pub fn find_member_by_image(
+        &self,
+        expected_image: &std::path::Path,
+        deadline: Instant,
+    ) -> Result<Pinned> {
+        crate::core::deadline::check(deadline)?;
+        if !expected_image.is_absolute()
+            || expected_image
+                .to_str()
+                .is_none_or(|s| s.chars().any(char::is_control))
+        {
+            return Err(AppError::invalid());
+        }
+        let mut best: Option<Pinned> = None;
+        for pid in self.members(deadline)? {
+            let Ok(candidate) = Pinned::observe(pid, deadline) else {
+                continue;
+            };
+            if candidate.identity().image() != expected_image {
+                continue;
+            }
+            if !self.contains(&candidate, deadline)? {
+                continue;
+            }
+            let earlier = best.as_ref().is_none_or(|current| {
+                (
+                    candidate.identity().created(),
+                    candidate.identity().process_id(),
+                ) < (
+                    current.identity().created(),
+                    current.identity().process_id(),
+                )
+            });
+            if earlier {
+                best = Some(candidate);
+            }
+        }
+        best.ok_or_else(|| {
+            AppError::new(
+                "ENDPOINT_OWNER_MISMATCH",
+                "No process with the expected image is running inside the owned Job.",
+                4,
+            )
+        })
     }
     #[cfg(test)]
     fn assign_test_child(&self, child: &Pinned) -> Result<()> {
