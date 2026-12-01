@@ -1,5 +1,27 @@
 # Changelog
 
+<!-- semifold:release version=0.3.0 -->
+## v0.3.0
+
+### Bug Fixes
+
+- [`4856e5a`](https://github.com/noctisynth/qq-cli/commit/4856e5a9976f02bd1a13b54b1ea9fb8d84bc922b): Pin NapCat Framework `v4.18.42` from the maintained `noctisynth/NapCatQQ` mirror as the default release, allow `napcat install` external downloads to respect system/environment proxy settings, and accept any explicit semantic backend version matching the registered installation during post-login session checks.
+
+### Chores
+
+- [`5bf7cec`](https://github.com/noctisynth/qq-cli/commit/5bf7cec6da0047d68c76e20b835cd03161f38e0b): Update internal project context links in `CONTRIBUTING.md` to point directly to `AGENTS.md`, `.agents/architecture.md`, and `.agents/TODO.md`.
+
+### New Features
+
+- [`64fb27f`](https://github.com/noctisynth/qq-cli/commit/64fb27f342a71a2c1b3422ac3c45eaa4b950268b): Relax overly strict CLI and runtime gates (RFC-0010 Phase 1): make `--request-id` optional across write commands and `napcat start --new`, release `state.lock` before network I/O in the request ledger, remove `COMPATIBILITY_UNKNOWN` startup blocking (keeping `--verify-compatibility` as a hidden no-op), allow explicit semver versions and local `--from` archives in `napcat install` while keeping pinned SHA-256 verification for recommended versions, simplify attachment input schemas and macOS package/installer directory allowlists, remove brittle regex gate scripts, and enable parallel test execution.
+
+### Refactors
+
+- [`ba316a2`](https://github.com/noctisynth/qq-cli/commit/ba316a2e064ae519c2e48bd972db5098537ca3f1): Simplify local state, credentials, handles, and attachment staging: store Unix/macOS instance credentials in a `0600` private file (`credentials.json`) instead of macOS Keychain and remove `--authorize-keychain` and its self-worker; remove HMAC signing (`hmac` dependency) and the macOS-only `durable` storage layer; allow ancestor symlinks such as `/tmp` and remove Windows `whoami.exe`/`icacls.exe` calls; encode public message/media/cursor handles as self-contained base64url tokens (avoiding unbounded disk growth) with bounded retention for `w1` watch checkpoints; and drop `a1` attachment signing and `attachment-removals` journals while supporting pruning of unkeyed expired snapshots.
+- [`79eb87c`](https://github.com/noctisynth/qq-cli/commit/79eb87c1888c5f022be73849462d626b03ba550b): Simplify Apple Silicon macOS runtime preparation, re-signing, and launch: prefer cloning local `/Applications/QQ.app` (with `QQ_CLI_QQ_APP` override) or mounting a local/official DMG via standard `hdiutil attach/detach` RAII guards instead of the custom `m2` mount journal and `disk.c`; remove the single-version `QQ 7.0.2-53644` full-tree hash and 43-role hardcoded bundle list; clone copies with `cp -cR` / `ditto` and dynamically re-sign Mach-O binaries and nested bundles inside-out directly via `/usr/bin/codesign`; remove deprecated `sandbox-exec`, all remaining `--internal-macos-*` self-workers, and the standalone assembly probe binary; and reduce default macOS startup timeouts from 900s/1800s to 120s/600s.
+- [`cac2545`](https://github.com/noctisynth/qq-cli/commit/cac2545f801bc2515440859dbb1a1468a648842e): Unify loopback HTTP transport on single-stack `reqwest` and simplify macOS process termination to pure Rust: remove `hyper`, `hyper-util`, `http-body-util`, `tokio`, `cc`, `build.rs`, `transport/owned_wire.rs`, `transport/ownership.rs`, and the remaining macOS C adapters (`census.c`, `socket.c`, `terminate.c`); replace macOS `SIGSTOP`/census/`audit_token` stop orchestration with verified PID + start-time process-group `SIGTERM` -> `SIGKILL` termination; and update `README.md`, `CONTRIBUTING.md`, and macOS skill references to match the simplified runtime.
+<!-- semifold:release:end -->
+
 <!-- semifold:release version=0.2.3 -->
 ## v0.2.3
 
