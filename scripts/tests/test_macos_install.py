@@ -1,4 +1,4 @@
-"""Run the real installer only in private temporary directories, without QQ or Keychain."""
+"""Run the real installer only in private temporary directories, without touching QQ or user state."""
 import hashlib
 import json
 import os

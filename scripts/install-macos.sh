@@ -88,7 +88,7 @@ if [[ $uninstall == true ]]; then
     lock="$install_directory/.install-lock"
     validate_existing
     if [[ -L $target ]]; then rm -- "$target"; fi
-    echo 'Removed the qq-cli command. Prior CLI versions, QQ data and Keychain credentials are preserved.'
+    echo 'Removed the qq-cli command. Prior CLI versions, QQ data and stored credentials are preserved.'
     exit 0
 fi
 workspace=$(mktemp -d "${TMPDIR:-/tmp}/qq-cli-install.XXXXXXXX")
@@ -216,6 +216,5 @@ publish_archive() {
         printf 'Previous CLI retained for recovery: %s\n' "$previous"
     fi
     case ":$PATH:" in *":$bin_directory:"*) ;; *) printf 'Add to your shell PATH: export PATH=%q:"$PATH"\n' "$bin_directory";; esac
-    echo 'Keychain access is not migrated or weakened. If the new CLI cannot access existing credentials, retain both versions and use the previous CLI while resolving its signing identity.'
 }
 publish_archive
