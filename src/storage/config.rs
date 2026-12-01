@@ -46,7 +46,7 @@ impl Default for Config {
         Self {
             schema_version: 1,
             state_dir: None,
-            request_timeout_seconds: 10,
+            request_timeout_seconds: 30,
             response_bytes: 4 * 1024 * 1024,
             scan_limit: 1000,
             page_limit: 100,

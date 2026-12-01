@@ -56,8 +56,11 @@ impl Backend for Fake {
                 json!([{"user_id":"10002","role":"member","nickname":"Sample"}])
             }
             Action::RecentContacts => {
-                json!([{ "peerUin":"20001","chatType":2,"msgTime":"1700000000","peerName":"Recent Example",
-                "lastestMsg":{"message":"synthetic-private-body"} }])
+                json!([
+                    { "peerUin":"20001","chatType":2,"msgTime":"1700000000","peerName":"Recent Example",
+                      "lastestMsg":{"message":"synthetic-private-body"} },
+                    { "peerUin":"0","chatType":45,"msgTime":"1700000001","peerName":"" }
+                ])
             }
             _ => panic!("unexpected action in read contract test"),
         })

@@ -61,7 +61,11 @@ pub fn execute_read_until<B: Backend>(
             command: ConversationCommand::Get { conversation },
         } => {
             let (values, scope) = session.read(Some(conversation), deadline, |backend| {
-                read::conversations(backend, session.config.scan_limit, deadline)
+                read::conversations(
+                    backend,
+                    session.config.page_limit.min(session.config.scan_limit),
+                    deadline,
+                )
             })?;
             let value = values
                 .into_iter()

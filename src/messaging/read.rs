@@ -95,6 +95,25 @@ pub fn recent(value: &Value) -> Result<Row> {
     }))
 }
 
+fn recent_if_supported(value: &Value) -> Result<Option<Row>> {
+    object(value)?;
+    let supported_type = matches!(
+        value.get("chatType").and_then(Value::as_u64),
+        Some(1 | 2 | 100)
+    );
+    if !supported_type {
+        return Ok(None);
+    }
+    if value
+        .get("peerUin")
+        .and_then(identifier)
+        .is_some_and(|id| id.is_empty() || id == "0")
+    {
+        return Ok(None);
+    }
+    recent(value).map(Some)
+}
+
 pub fn contacts(backend: &impl Backend, deadline: Instant) -> Result<Vec<Row>> {
     normalize_list(
         backend.call(Action::FriendList, &json!({"no_cache":false}), deadline)?,
@@ -121,10 +140,15 @@ pub fn members(backend: &impl Backend, group_id: &str, deadline: Instant) -> Res
 }
 
 pub fn conversations(backend: &impl Backend, count: usize, deadline: Instant) -> Result<Vec<Row>> {
-    normalize_list(
-        backend.call(Action::RecentContacts, &json!({"count":count}), deadline)?,
-        recent,
-    )
+    let items = backend.call(Action::RecentContacts, &json!({"count":count}), deadline)?;
+    let array = items.as_array().ok_or_else(AppError::protocol)?;
+    let mut rows = Vec::with_capacity(array.len());
+    for item in array {
+        if let Some(row) = recent_if_supported(item)? {
+            rows.push(row);
+        }
+    }
+    Ok(rows)
 }
 
 fn normalize_list(value: Value, normalize: fn(&Value) -> Result<Row>) -> Result<Vec<Row>> {

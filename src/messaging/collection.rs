@@ -158,7 +158,11 @@ pub fn execute_until<B: Backend>(
             Source::Friends => read::contacts(backend, deadline),
             Source::Groups => read::groups(backend, deadline),
             Source::Members(id) => read::members(backend, id, deadline),
-            Source::Recent => read::conversations(backend, session.config.scan_limit, deadline),
+            Source::Recent => read::conversations(
+                backend,
+                session.config.page_limit.min(session.config.scan_limit),
+                deadline,
+            ),
         },
     )?;
     if cursor.as_ref().is_some_and(|cursor| cursor.scope != scope) {
