@@ -197,7 +197,9 @@ fn preflight(
         current.state.as_str(),
         "starting" | "login_required" | "ready"
     ) {
-        start::observe(context, current, installed, deadline)?;
+        let tx = context.store.transaction(deadline)?;
+        super::run::reopen_service(&tx, context.references, current, installed, deadline)?;
+        tx.verify_lock()?;
     }
     Ok(())
 }

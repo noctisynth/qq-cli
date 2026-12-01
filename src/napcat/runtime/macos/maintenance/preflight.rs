@@ -25,7 +25,9 @@ pub(super) fn verify(
     }
     Source::preflight_available(context.store, deadline)?;
     if matches!(current.state.as_str(), "ready" | "login_required") {
-        start::observe(context, current, original, deadline)?;
+        let tx = context.store.transaction(deadline)?;
+        super::super::run::reopen_service(&tx, context.references, current, original, deadline)?;
+        tx.verify_lock()?;
     }
     Ok(())
 }
