@@ -1,5 +1,20 @@
 # Changelog
 
+<!-- semifold:release version=0.3.1 -->
+## v0.3.1
+
+### Bug Fixes
+
+- [`3fe2374`](https://github.com/noctisynth/qq-cli/commit/3fe2374233f8223e5e3c4232de11eebbe7fdb5d3): Fix three issues found during live Apple Silicon macOS verification: accept `errCode` in addition to `result` for `contact card` (`ArkSharePeer`) responses, fix the macOS adapter path to `napcat-data/config/onebot11.json` so `contact friend-requests` installs properly, and fall back to NapCat `get_image` base64 when verified direct CDN HTTPS image downloads fail with `MEDIA_TRANSPORT`.
+- [`0eaac11`](https://github.com/noctisynth/qq-cli/commit/0eaac116ef396c62e3d7dd525651c9f2ab414b45): Fix `conversation list` against real QQ accounts: raise the default per-request HTTP timeout from 10s to 30s to align with the CLI's 30s default budget (preventing premature `DEADLINE` aborts when NapCat's internal 10s timeout triggers on system chats), bound `get_recent_contact` count by `page_limit`, and skip unsupported system conversation types (such as `chatType: 45` / `peerUin: "0"`) instead of failing the entire page.
+- [`de91ffd`](https://github.com/noctisynth/qq-cli/commit/de91ffd52f879c3099487307ef4d88bc0fd299cd): Fix macOS `napcat restart`, `napcat update`, and `napcat rollback` preflight to verify the running service via `run::reopen_service` instead of requiring the previous run's on-disk adapter files to match the upgraded CLI binary's embedded adapter bytes.
+
+### Refactors
+
+- [`3317f37`](https://github.com/noctisynth/qq-cli/commit/3317f37d053a5fa8ca962fb3ff1c6a0b3b3e3260): Remove the redundant Windows global named mutex (`src/native/windows/credential_lock/`) around Windows Credential Manager (`keyring`) calls, keeping Windows Credential Manager itself while avoiding unnecessary cross-process serialization and false `WAIT_ABANDONED` failures.
+- [`dd9e344`](https://github.com/noctisynth/qq-cli/commit/dd9e3441d1339edf7ba13cc871106c1b915b14e1): Remove Windows kernel TCP table socket ownership lookup (`src/native/windows/job/tcp.rs`, `BoundStream`, `Win32_NetworkManagement_IpHelper`, and `Win32_Networking_WinSock`); simplify `run_job` pre-login and service binding to verify the loopback endpoint liveness and match the target process directly inside the owned Windows Job.
+<!-- semifold:release:end -->
+
 <!-- semifold:release version=0.3.0 -->
 ## v0.3.0
 
