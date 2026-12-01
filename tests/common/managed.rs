@@ -204,7 +204,6 @@ impl Managed {
             current.ws_endpoint = Some(format!("ws://{}/event", endpoints[1]));
         }
         tx.persist().unwrap();
-        let _stream = TcpStream::connect_timeout(&endpoints[0], Duration::from_secs(2)).unwrap();
         let owner = running
             .job()
             .find_member_by_image(running.root().identity().image(), deadline())

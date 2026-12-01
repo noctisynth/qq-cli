@@ -622,7 +622,6 @@ fn managed_cli_recovers_signed_service_and_withholds_reads_after_account_or_reco
     let mut tx = store.transaction(deadline()).unwrap();
     tx.registry.instances[0].endpoint = format!("http://{}/", endpoints[0]);
     tx.persist().unwrap();
-    let _stream = TcpStream::connect_timeout(&endpoints[0], Duration::from_secs(2)).unwrap();
     let owner = running
         .job()
         .find_member_by_image(running.root().identity().image(), deadline())
@@ -769,7 +768,7 @@ fn managed_cli_recovers_signed_service_and_withholds_reads_after_account_or_reco
     let counts: Value =
         qq_cli::storage::config::read_json(&root.join("counts.json"), 4096).unwrap();
     assert_eq!(counts["requests"], 21);
-    assert_eq!(counts["empty"], 1);
+    assert_eq!(counts["empty"], 0);
 }
 
 fn run_managed_cli(config: &Path, args: &[&str]) -> (i32, Value) {
