@@ -4,7 +4,7 @@ use crate::{
     napcat::install::catalog::{self, Release},
 };
 
-pub const DEFAULT_VERSION: &str = "4.18.41";
+pub const DEFAULT_VERSION: &str = "4.18.42";
 
 pub fn lookup(version: &str) -> Result<Release> {
     catalog::lookup(version)
@@ -15,7 +15,7 @@ mod tests {
     use super::*;
     #[test]
     fn reviewed_versions_pin_all_native_arm64_members_and_explicit_semver_is_accepted() {
-        for version in ["4.18.38", "v4.18.41"] {
+        for version in ["4.18.38", "v4.18.41", "v4.18.42"] {
             let release = lookup(version).unwrap();
             for name in [
                 "package.json",

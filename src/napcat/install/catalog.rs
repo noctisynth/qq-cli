@@ -26,6 +26,7 @@ mod pins;
 pub fn lookup(version: &str) -> Result<Release> {
     let trimmed = version.strip_prefix('v').unwrap_or(version);
     if let Some(pin) = match trimmed {
+        "4.18.42" => Some(pins::V4_18_42),
         "4.18.41" => Some(pins::V4_18_41),
         "4.18.38" => Some(pins::V4_18_38),
         "4.18.37" => Some(pins::V4_18_37),
@@ -52,14 +53,14 @@ pub fn lookup(version: &str) -> Result<Release> {
     if !is_explicit_semver(trimmed) {
         return Err(AppError::new(
             "VERSION_UNSUPPORTED",
-            "Specify an explicit semantic version (for example v4.18.41); latest and malformed versions are not accepted.",
+            "Specify an explicit semantic version (for example v4.18.42); latest and malformed versions are not accepted.",
             4,
         ));
     }
     let normalized = format!("v{trimmed}");
     Ok(Release {
         url: format!(
-            "https://github.com/NapNeko/NapCatQQ/releases/download/{normalized}/NapCat.Framework.zip"
+            "https://github.com/noctisynth/NapCatQQ/releases/download/{normalized}/NapCat.Framework.zip"
         ),
         version: normalized,
         commit: String::new(),

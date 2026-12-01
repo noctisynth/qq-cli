@@ -199,13 +199,21 @@ fn catalog_pins_recommended_versions_and_accepts_explicit_semver_versions() {
     assert!(custom.archive.sha256.is_none());
     assert!(custom.url.ends_with("/v4.18.39/NapCat.Framework.zip"));
     for version in [
-        "v4.18.41", "4.18.41", "v4.18.38", "4.18.38", "v4.18.37", "4.18.37",
+        "v4.18.42", "4.18.42", "v4.18.41", "4.18.41", "v4.18.38", "4.18.38", "v4.18.37", "4.18.37",
     ] {
         let release = qq_cli::napcat::install::catalog::lookup(version).unwrap();
-        assert_eq!(release.archive.files, Some(680));
+        assert_eq!(
+            release.archive.files,
+            Some(if release.version == "v4.18.42" {
+                679
+            } else {
+                680
+            })
+        );
         assert_eq!(
             release.archive.bytes,
             Some(match release.version.as_str() {
+                "v4.18.42" => 36_823_348,
                 "v4.18.41" => 36_738_019,
                 "v4.18.38" => 36_728_573,
                 "v4.18.37" => 36_723_625,

@@ -51,7 +51,7 @@ fn macos_doctor_describes_managed_preparation_without_creating_state_or_claiming
     let value = body(&output);
     let data = &value["data"];
     assert_eq!(data["host"]["nativeArch"], "aarch64");
-    assert_eq!(data["release"]["version"], "v4.18.41");
+    assert_eq!(data["release"]["version"], "v4.18.42");
     assert_eq!(data["canStart"], false);
     let checks = data["checks"].as_array().unwrap();
     let qq = checks.iter().find(|v| v["name"] == "managed_qq").unwrap();

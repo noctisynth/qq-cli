@@ -1,6 +1,6 @@
 # Apple Silicon QQ CLI setup and maintenance
 
-Use native Apple Silicon macOS. The CLI prepares a dedicated locally signed QQ copy (preferring local `/Applications/QQ.app` or `QQ_CLI_QQ_APP`, falling back to a local or official DMG) and defaults to NapCat Framework v4.18.41; other explicit semver releases are also supported. Intel/Rosetta is outside scope. Preserve ordinary QQ installations and unrelated windows.
+Use native Apple Silicon macOS. The CLI prepares a dedicated locally signed QQ copy (preferring local `/Applications/QQ.app` or `QQ_CLI_QQ_APP`, falling back to a local or official DMG) and defaults to NapCat Framework v4.18.42; other explicit semver releases are also supported. Intel/Rosetta is outside scope. Preserve ordinary QQ installations and unrelated windows.
 
 ## Get the CLI
 
@@ -21,7 +21,7 @@ Re-run the installer to upgrade; it retains older executables. Instance API/cont
 Within the user's current setup authorization:
 
 1. Check `napcat instances`; select an intended instance with `--instance ID` when needed. A failed read is not permission to create another account session.
-2. Run `napcat install --version v4.18.41` (pinned recommended versions: v4.18.41, v4.18.38, v4.18.37; other explicit semver GitHub Releases or local `--from <zip>` are also accepted). Install/start are separate; start uses the registered Framework installation.
+2. Run `napcat install --version v4.18.42` (pinned recommended versions: v4.18.42, v4.18.41, v4.18.38, v4.18.37; other explicit semver GitHub Releases or local `--from <zip>` are also accepted). Install/start are separate; start uses the registered Framework installation.
 3. Run `napcat start --new [--request-id KEY]` (`--request-id` is optional; pass it when durable deduplication is needed). The CLI clones `/Applications/QQ.app` (or mounts the official DMG when absent), patches the copy's adapter entry, and re-signs it locally with isolated data. It preserves the system QQ installation.
 4. On `AUTH_REQUIRED`, let the user complete login in that dedicated QQ window. Run `--instance ID status` and verify the actual account. Do not infer identity from a QR code or send a test message without authorization.
 5. Once ready, run `--instance ID napcat start` once if needed to finish setup. Doctor is read-only; preparing files does not confirm an online account.
@@ -38,7 +38,7 @@ With explicit maintenance authorization, `--instance ID napcat restart` checks i
 
 `napcat remove ID` unregisters a proven stopped instance while preserving installations, credentials, QQ data, runtime files and requests. Repeated completion is reused. `napcat uninstall INSTALLATION_ID` removes an unreferenced Framework installation; stopped registrations still hold references, so remove them first when intended.
 
-The default is v4.18.41. Another installed version such as v4.18.38 can be explicitly started with `napcat start --version v4.18.38 --new [--request-id KEY]`. Existing instances without an explicit version use their original installation.
+The default is v4.18.42. Another installed version such as v4.18.38 can be explicitly started with `napcat start --version v4.18.38 --new [--request-id KEY]`. Existing instances without an explicit version use their original installation.
 
 For authorized version maintenance, first `napcat install --version VERSION`, then `--instance ID napcat update --version VERSION`. A different installation closes the original owned QQ window and creates its successor, preserving the instance ID, previous materials and a rollback reference. An update to the same installation reuses a live run or resumes its preparation/startup.
 

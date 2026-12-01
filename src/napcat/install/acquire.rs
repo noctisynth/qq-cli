@@ -88,11 +88,10 @@ fn download(release: &Release, deadline: Instant) -> Result<Response> {
         .checked_duration_since(Instant::now())
         .ok_or_else(unavailable)?;
     let client = Client::builder()
-        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .timeout(remaining)
-        .connect_timeout(remaining.min(std::time::Duration::from_secs(5)))
+        .connect_timeout(remaining.min(std::time::Duration::from_secs(15)))
         .build()
         .map_err(|_| unavailable())?;
     let mut url = Url::parse(&release.url).map_err(|_| unavailable())?;
@@ -181,7 +180,7 @@ mod tests {
         ] {
             assert!(validate_url(&Url::parse(url).unwrap(), false).is_err());
         }
-        assert!(validate_url(&Url::parse("https://github.com/NapNeko/NapCatQQ/releases/download/v4.18.38/NapCat.Framework.zip").unwrap(), true).is_ok());
+        assert!(validate_url(&Url::parse("https://github.com/noctisynth/NapCatQQ/releases/download/v4.18.42/NapCat.Framework.zip").unwrap(), true).is_ok());
         let asset =
             Url::parse("https://release-assets.githubusercontent.com/original?signature=synthetic")
                 .unwrap();

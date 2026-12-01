@@ -89,11 +89,7 @@ pub fn execute_until(
             .iter()
             .find(|item| item.id == instance.installation_id)
     });
-    let default_version = if probe.host().os == "macos" {
-        "v4.18.41"
-    } else {
-        "v4.18.38"
-    };
+    let default_version = "v4.18.42";
     let version = version
         .or_else(|| installed.map(|item| item.version.as_str()))
         .unwrap_or(default_version);

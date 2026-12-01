@@ -112,8 +112,8 @@ qq-cli api describe set_qq_profile
 
 | 平台 | 安装命令 |
 | --- | --- |
-| Windows x64 | `qq-cli napcat install --version v4.18.38` |
-| Apple Silicon macOS | `qq-cli napcat install --version v4.18.41` |
+| Windows x64 | `qq-cli napcat install --version v4.18.42` |
+| Apple Silicon macOS | `qq-cli napcat install --version v4.18.42` |
 
 然后启动 QQ：
 

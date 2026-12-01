@@ -19,8 +19,8 @@ Default setup needs no config file, profile, predeclared account, endpoint URL o
 Within the user's setup authorization:
 
 1. Run `napcat instances` to reuse an intended instance or select one with `--instance ID`. Do not create another account session just because PATH or an API call failed.
-2. For a new Windows installation, use `napcat install --version v4.18.38` (pinned recommended versions: v4.18.37, v4.18.38, v4.18.41; other explicit semver GitHub Releases or local `--from <zip>` are also accepted). Framework installation is explicit; Windows start/update do not download it.
-3. For a new instance use `napcat start --version v4.18.38 --new [--request-id KEY]`. Passing `--request-id` enables durable deduplication and offline lookup; omitting it starts directly. For an existing intended instance use `--instance ID napcat start`. Known unsupported/conflicting/modified inputs still fail. Do not substitute Shell or LiteLoader.
+2. For a new Windows installation, use `napcat install --version v4.18.42` (pinned recommended versions: v4.18.42, v4.18.41, v4.18.38, v4.18.37; other explicit semver GitHub Releases or local `--from <zip>` are also accepted). Framework installation is explicit; Windows start/update do not download it.
+3. For a new instance use `napcat start --version v4.18.42 --new [--request-id KEY]`. Passing `--request-id` enables durable deduplication and offline lookup; omitting it starts directly. For an existing intended instance use `--instance ID napcat start`. Known unsupported/conflicting/modified inputs still fail. Do not substitute Shell or LiteLoader.
 4. On `AUTH_REQUIRED`, ask the user to complete login in the newly opened official QQ window, then run `status` for that instance. Identify the actual account from the response, not an assumed account number. Stop setup once online identity is confirmed; do not send a test message without authorization.
 
 Do not take over an already running ordinary QQ process. Preserve other QQ windows. Instances share official QQ data; consider saved auto-login before creating another instance so it does not displace an existing same-account session.
