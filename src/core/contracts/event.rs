@@ -113,6 +113,14 @@ pub enum NoticeContent {
     deny_unknown_fields
 )]
 pub enum Notice {
+    GroupPoke {
+        #[schemars(regex(pattern = "^[1-9][0-9]{0,31}$"))]
+        user_id: String,
+        #[schemars(regex(pattern = "^[1-9][0-9]{0,31}$"))]
+        target_id: String,
+        #[schemars(range(max = 253402300799_u64))]
+        time_seconds: u64,
+    },
     GroupRecall {
         #[schemars(regex(pattern = "^[1-9][0-9]{0,31}$"))]
         user_id: Option<String>,

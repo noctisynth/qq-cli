@@ -261,6 +261,54 @@ fn unsupported_notices_do_not_leak_raw_payloads_and_frame_budgets_are_bounded() 
 }
 
 #[test]
+fn group_pokes_preserve_both_participants_and_respect_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let refs = References::new(temp.path().join("refs"));
+    let mut config = Config::default();
+    config.permissions.targets = vec!["group:20001".into()];
+    let mut watch = Watch::new(
+        scope(),
+        "run-example".into(),
+        None,
+        &config,
+        &refs,
+        10,
+        deadline(),
+    )
+    .unwrap();
+    let mut poke = json!({
+        "post_type":"notice", "self_id":"10001", "notice_type":"notify",
+        "sub_type":"poke", "group_id":20001, "user_id":10002, "target_id":"10001",
+        "time":1700000000, "raw_info":["private"]
+    });
+    let record = ingest(&mut watch, &poke).unwrap().unwrap();
+    assert_eq!(record["conversation"], "group:20001");
+    assert_eq!(record["supported"], true);
+    assert_eq!(
+        record["notice"],
+        json!({
+            "kind":"group_poke", "userId":"10002", "targetId":"10001", "timeSeconds":1700000000
+        })
+    );
+    assert!(!record.to_string().contains("private"));
+    assert!(ingest(&mut watch, &poke).unwrap().is_none());
+    poke["target_id"] = json!(10003);
+    let other = ingest(&mut watch, &poke).unwrap().unwrap();
+    assert_eq!(other["notice"]["targetId"], "10003");
+    assert_ne!(record["eventId"], other["eventId"]);
+    for group in [json!(20002), json!(0), json!("0")] {
+        poke["group_id"] = group;
+        assert!(ingest(&mut watch, &poke).unwrap().is_none());
+    }
+    poke["group_id"] = json!(20001);
+    poke["target_id"] = json!(0);
+    assert_eq!(
+        ingest(&mut watch, &poke).unwrap_err().code,
+        "BACKEND_PROTOCOL"
+    );
+}
+
+#[test]
 fn known_notices_are_typed_and_private_notices_respect_conversation_filter() {
     let temp = tempfile::tempdir().unwrap();
     let refs = References::new(temp.path().join("refs"));

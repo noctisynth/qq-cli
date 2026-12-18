@@ -207,7 +207,7 @@ impl<'a> Watch<'a> {
                 message::normalize(&raw, &self.scope, &self.run, target, self.references)?;
             self.message_event(message.locator, message.value, Source::Live)?
         } else {
-            let content = if let Some(notice) = normalize_notice(&raw, post)? {
+            let content = if let Some(notice) = normalize_notice(&raw, post, target.as_ref())? {
                 NoticeContent::Known {
                     conversation: target.as_ref().ok_or_else(AppError::protocol)?.to_string(),
                     supported: Yes,
@@ -422,7 +422,11 @@ fn conversation(raw: &Value, scope: &Scope, post: &str) -> Result<Option<Convers
     Ok(None)
 }
 
-fn normalize_notice(raw: &Value, post: &str) -> Result<Option<Notice>> {
+fn normalize_notice(
+    raw: &Value,
+    post: &str,
+    conversation: Option<&Conversation>,
+) -> Result<Option<Notice>> {
     if post != "notice" {
         return Ok(None);
     }
@@ -430,15 +434,21 @@ fn normalize_notice(raw: &Value, post: &str) -> Result<Option<Notice>> {
         .get("notice_type")
         .and_then(Value::as_str)
         .ok_or_else(AppError::protocol)?;
-    if !matches!(
-        kind,
-        "group_recall"
-            | "friend_recall"
-            | "group_increase"
-            | "group_decrease"
-            | "group_admin"
-            | "friend_add"
-    ) {
+    // Only a resolved group can carry a group poke. Private notify may use group_id=0.
+    let group_poke = kind == "notify"
+        && raw.get("sub_type").and_then(Value::as_str) == Some("poke")
+        && matches!(conversation, Some(Conversation::Group(_)));
+    if !group_poke
+        && !matches!(
+            kind,
+            "group_recall"
+                | "friend_recall"
+                | "group_increase"
+                | "group_decrease"
+                | "group_admin"
+                | "friend_add"
+        )
+    {
         return Ok(None);
     }
     let group = kind.starts_with("group_");
@@ -484,6 +494,15 @@ fn normalize_notice(raw: &Value, post: &str) -> Result<Option<Notice>> {
             .ok_or_else(AppError::protocol)
     };
     Ok(Some(match kind {
+        "notify" if group_poke => Notice::GroupPoke {
+            user_id: user_id.ok_or_else(AppError::protocol)?,
+            target_id: raw
+                .get("target_id")
+                .and_then(identifier)
+                .and_then(|id| decimal_id(&id).ok())
+                .ok_or_else(AppError::protocol)?,
+            time_seconds,
+        },
         "group_recall" => Notice::GroupRecall {
             user_id,
             time_seconds,
